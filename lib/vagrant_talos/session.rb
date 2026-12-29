@@ -67,7 +67,7 @@ module VagrantTalos
       end
 
       pair
-    rescue IPAddr::Error, ArgumentError
+    rescue ArgumentError
       raise Error, "Invalid SSH address, subnet or host key."
     end
   end
