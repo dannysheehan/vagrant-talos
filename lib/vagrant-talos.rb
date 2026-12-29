@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "vagrant"
+require_relative "vagrant_talos/version"
 
 module VagrantTalos
   class Plugin < Vagrant.plugin("2")

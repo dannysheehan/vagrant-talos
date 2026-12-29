@@ -11,7 +11,11 @@ ssh-keygen -q -t ed25519 -N '' -C test -f "$GUEST_KEY"
 cp tests/fake_talosctl.rb "$TALOSCTL"
 chmod 700 "$TALOSCTL"
 cp examples/Vagrantfile "$work/"
-gem build vagrant-talos.gemspec --output "$work/plugin.gem"
+if [ "$#" -eq 1 ]; then
+  cp "$1" "$work/plugin.gem"
+else
+  gem build vagrant-talos.gemspec --output "$work/plugin.gem"
+fi
 cd "$work"
 vagrant plugin install "$work/plugin.gem" --plugin-clean-sources
 vagrant talos-plan >out

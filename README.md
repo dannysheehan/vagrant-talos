@@ -1,5 +1,6 @@
 # vagrant-talos
 
+[![Provider checks](https://github.com/dannysheehan/vagrant-talos/actions/workflows/ci.yml/badge.svg)](https://github.com/dannysheehan/vagrant-talos/actions/workflows/ci.yml)
 Create and manage native Talos Hypervisor VMs from a Vagrantfile.
 This community project is independent of HashiCorp and Sidero Labs.
 
@@ -115,10 +116,10 @@ Choose a new name or review storage separately.
 
 ## Development
 
-Run `ruby -Itests -e 'Dir["tests/*_test.rb"].sort.each { |f| require_relative f }'`
-with Minitest installed. Run `sh tests/smoke.sh` with Vagrant installed to
-exercise the packaged gem against a simulated Talos host in an isolated home.
-Neither suite needs cluster access.
+Install Rake and Minitest for development. Run `rake` for unit tests and
+package verification, then `rake smoke` to exercise the installed plugin
+against a simulated Talos host. The smoke test uses a temporary Vagrant
+home and SSH key. Neither suite needs cluster access.
 
 See the [roadmap](docs/roadmap.md), [contribution guide](CONTRIBUTING.md)
 and [security policy](SECURITY.md). Licensed under [Apache 2.0](LICENSE).

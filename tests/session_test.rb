@@ -7,13 +7,17 @@ class SessionTest < Minitest::Test
   def setup
     settings = { name: "demo", ssh_cidr: "192.0.2.0/24" }
     machine = Struct.new(:provider_config).new(Struct.new(:settings).new(settings))
-    @driver = Object.new
+    @driver = Struct.new(:line) do
+      def serial(_name)
+        line
+      end
+    end.new
     @session = VagrantTalos::Session.new(machine, @driver, "vagrant-example")
     @key = Base64.strict_encode64([11].pack("N") + "ssh-ed25519" + [32].pack("N") + "k" * 32)
   end
 
   def identity(line)
-    @driver.define_singleton_method(:serial) { |_| line }
+    @driver.line = line
     @session.identity
   end
 

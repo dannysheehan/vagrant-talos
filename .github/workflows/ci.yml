@@ -1,13 +1,37 @@
-name: Ruby
-on: [push, pull_request]
+name: Vagrant provider
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
 permissions:
   contents: read
+
+concurrency:
+  group: provider-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 jobs:
   test:
+    name: Provider checks
     runs-on: ubuntu-24.04
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
-      - run: for test in tests/*_test.rb; do ruby "$test" || exit 1; done
-      - run: gem build vagrant-talos.gemspec
+      - name: Run unit tests and verify the gem
+        run: rake
+      - name: Install the tested Vagrant build
+        working-directory: ${{ runner.temp }}
+        run: |
+          set -euo pipefail
+          package=vagrant_2.4.9-1_amd64.deb
+          curl --fail --silent --show-error --retry 3 --location \
+            "https://releases.hashicorp.com/vagrant/2.4.9/$package" -o "$package"
+          echo "42d830d05e6e9e647f8a5c854d9f5295e319dac74edd37d54b97b4f29cbbd70d  $package" | sha256sum --check
+          sudo dpkg -i "$package"
+          vagrant --version
+      - name: Exercise the plugin with synthetic guests
+        run: sh tests/smoke.sh pkg/vagrant-talos-*.gem
