@@ -53,7 +53,8 @@ module VagrantTalos
       subnet = IPAddr.new(prefix)
       log = @driver.serial(@p[:name])
       marker = Regexp.escape(@instance_id)
-      pair = log.scan(/VT-SSH #{marker} ([0-9.]+) (AAAA[A-Za-z0-9+\/=]+)(?=\s|\z)/).last
+      # talosctl can render a serial carriage return as the literal text \x0d.
+      pair = log.scan(/VT-SSH #{marker} ([0-9.]+) (AAAA[A-Za-z0-9+\/=]+)(?:\\x0[dD])?(?=\s|\z)/).last
       raise Error, "No matching SSH identity on the VM console. Wait for cloud-init." unless pair
 
       address = IPAddr.new(pair.first)

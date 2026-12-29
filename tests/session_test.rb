@@ -25,6 +25,12 @@ class SessionTest < Minitest::Test
     end
   end
 
+  def test_serial_carriage_return_escaping
+    marker = "VT-SSH vagrant-example 192.0.2.8 #{@key}"
+    assert_equal ["192.0.2.8", @key], identity(marker + "\\x0d\n")
+    assert_raises(VagrantTalos::Driver::Error) { identity(marker + "\\x0dextra") }
+  end
+
   def test_no_ssh_option_override
     assert_raises(VagrantTalos::Driver::Error) { @session.connect(ssh_opts: { plain_mode: true }) }
     assert_raises(VagrantTalos::Driver::Error) { @session.connect(ssh_opts: { extra_args: ["-v"] }) }

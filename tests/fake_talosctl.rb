@@ -18,7 +18,7 @@ when %w[hv start demo]
 when %w[logs --kind=vm demo]
   id = YAML.safe_load(YAML.safe_load(vm).dig("guest", "cloudInit", "metaData"))["instance-id"]
   host = Base64.strict_encode64([11].pack("N") + "ssh-ed25519" + [32].pack("N") + ("x" * 32))
-  puts "VT-SSH #{id} 192.0.2.20 #{host}"
+  puts "VT-SSH #{id} 192.0.2.20 #{host}\\x0d"
 when %w[get hostname -o jsonpath={.spec.hostname}]
   puts mode == "wrong_host" ? "worker-2" : "worker-1"
 when %w[get virtualmachinestatuses -o yaml]
