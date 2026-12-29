@@ -1,37 +1,125 @@
 # vagrant-talos
 
-A community project working toward a Vagrant provider for native Talos
-Hypervisor VMs. Independent of HashiCorp and Sidero Labs.
+[![Provider checks](https://github.com/dannysheehan/vagrant-talos/actions/workflows/ci.yml/badge.svg)](https://github.com/dannysheehan/vagrant-talos/actions/workflows/ci.yml)
+Create and manage native Talos Hypervisor VMs from a Vagrantfile.
+This community project is independent of HashiCorp and Sidero Labs.
 
-**Development status** — The plugin currently provides the read-only
-`vagrant talos-list` command. It does not register a lifecycle provider yet.
-`vagrant up --provider=talos` and `vagrant destroy` are not implemented.
-There is no RubyGems release.
+**Experimental.** The provider supports one VM per action, cloud-init,
+SSH, graceful stop, restart and removal of stopped VM definitions.
+No RubyGems release has been published. Test on a disposable host first.
+No synced folders, Vagrant provisioners, resize, forced power-off or disk deletion.
 
-## Try a local build
+## Build and try it
 
-Use Ruby 3.1 or later, Vagrant 2.4 and a trusted talosctl 1.15 binary.
-From the repository root, build the gem and use an isolated Vagrant home
-in a new shell. Replace the documentation address and local paths.
+Use Ruby 3.1+, Vagrant 2.4 and a trusted talosctl 1.15 binary on Linux.
+Run from the repository root in a new shell. The isolated plugin installation
+uses only the locally built gem. No Ansible, Corral or Vagrant box is needed.
 
-```sh
+```zsh
 gem build vagrant-talos.gemspec
 export VAGRANT_HOME="$(mktemp -d)"
-vagrant plugin install ./vagrant-talos-0.1.0.pre.1.gem
+vagrant plugin install ./vagrant-talos-0.1.0.pre.1.gem --plugin-clean-sources
 export TALOS_NODE=192.0.2.10
 export TALOSCTL=/opt/talos/bin/talosctl
 export TALOSCONFIG=/secure/talosconfig
 vagrant talos-list
 ```
 
-The command queries one host with talosctl and prints only VM names, power
-states and stages. It does not require Corral or SSH access to the guests.
-See [example output](examples/README.md).
+Supply one IPv4 address or DNS name and absolute controller paths.
+The [inventory command](examples/README.md) needs VM status read access.
+
+## Preview a guest
+
+Copy the [example Vagrantfile](examples/Vagrantfile) to a private directory.
+Set the guest IPv4 subnet, expected hostname, parent link, pool mount, image library and file,
+and your host and pool budgets. Set `IMAGE_DIGEST` to the trusted SHA-256
+digest for that file, including the `sha256:` prefix. Use an Ubuntu cloud image with cloud-init,
+OpenSSH and a serial console. Supply an absolute path to an existing Ed25519
+private key with its corresponding `.pub` file. Only the public key is included
+in cloud-init. Run in your private directory.
+
+```zsh
+export GUEST_KEY="$HOME/.ssh/talos-demo"
+export VAGRANT_DEFAULT_PROVIDER=talos
+vagrant status
+vagrant talos-plan
+```
+
+Status looks up the configured name. An absent runtime status alone cannot
+establish that a name is free. Planning also checks the persistent definition.
+A matching definition and status return `unchanged`. Drift, an orphaned
+status, a retained disk for that name or a failed query stops the plan.
+Use `vagrant talos-plan NAME` to select one Vagrant machine in a multi-VM file.
+
+For a new guest, the planner counts all configured VMs, including stopped
+guests. CPU and RAM limits apply per host. The disk limit applies to the
+selected pool. Choose budgets that leave space for the host and other workloads.
+This version expects whole GiB allocations and a local mounted pool.
+It checks available RAM and VM cgroup headroom with a 512 MiB allowance,
+free space for the disk plus 1 GiB, and the image filename and digest.
+The example uses UEFI, one root disk, macvtap and public-key login as the image default user.
+
+Planning reads privileged machine configuration and sends a Talos
+`--dry-run` patch. The module checks that the diff adds exactly the requested
+guest, then discards the temporary file. It prints only a summary. Keep
+credentials and real cloud-init data outside Git. A plan reserves no resources.
+
+## Run the guest
+
+Review the plan and ensure no other operator is modifying the same host.
+The plan uses a placeholder for the instance identifier. Creation chooses a
+random ownership ID, checks capacity again and previews the exact patch.
+The preview and apply are separate Talos calls. There is no distributed lock.
+
+```zsh
+vagrant up --provider=talos
+vagrant status
+vagrant ssh -c 'cloud-init status --wait'
+vagrant ssh
+vagrant halt
+vagrant up
+```
+
+`up` waits for Talos to report running and ready. Cloud-init may need more
+time. The example writes the instance ID, guest address and Ed25519 public
+host key to the VM serial console at boot. The provider reads that identity
+through authenticated Talos logs, checks the instance and subnet, then
+pins the address and key under the machine's Vagrant data directory.
+Retry SSH after cloud-init starts the per-boot script. A changed address or
+key requires independent verification before replacing the saved
+`talos_known_hosts` file. Use a trusted guest image and trusted Talos endpoint.
+SSH uses the system OpenSSH client with provider settings. Plain mode,
+extra SSH options and Vagrant's built-in SSH communicator are unsupported.
+
+Keep the local `.vagrant` directory and the original settings. Ownership is
+checked against the complete persistent definition, including the instance
+marker derived from the local ID, target address, hostname and VM name.
+The marker prevents accidental adoption. Anyone with administrative access
+to Talos can change the configuration. A failed creation may leave a local
+ID even if no VM was created. Inspect persistent configuration, runtime status
+and storage before recovering local state. Never copy another guest's ID.
+Restore the original Vagrantfile if a drift check fails.
+
+## Retire the guest
+
+```zsh
+vagrant halt
+vagrant destroy
+```
+
+Halt requests graceful shutdown. The declared boot policy remains running,
+so a host reboot can restart the VM. Destroy requires a stopped guest even
+with `-f`, which skips the confirmation prompt. It checks the removal diff,
+verifies disappearance and clears the local Vagrant ID. **Disks remain on
+the host.** The provider blocks reuse of a name with retained disks.
+Choose a new name or review storage separately.
 
 ## Development
 
-Run `ruby tests/driver_test.rb` with Minitest available. Tests use synthetic
-data and require no cluster credentials. See the [roadmap](docs/roadmap.md),
-[contribution guide](CONTRIBUTING.md) and [security policy](SECURITY.md).
+Install Rake and Minitest for development. Run `rake` for unit tests and
+package verification, then `rake smoke` to exercise the installed plugin
+against a simulated Talos host. The smoke test uses a temporary Vagrant
+home and SSH key. Neither suite needs cluster access.
 
-Licensed under [Apache 2.0](LICENSE).
+See the [roadmap](docs/roadmap.md), [contribution guide](CONTRIBUTING.md)
+and [security policy](SECURITY.md). Licensed under [Apache 2.0](LICENSE).

@@ -1,0 +1,42 @@
+Vagrant.configure("2") do |config|
+  config.vm.provider :talos do |t|
+    t.hostname = "worker-1"
+    t.name = "demo"
+    t.cpu = 1
+    t.memory_gib = 1
+    t.disk_gib = 8
+    t.cpu_budget = 4
+    t.memory_budget_gib = 6
+    t.disk_budget_gib = 40
+    t.pool = "guests"
+    t.mount = "/var/mnt/guests"
+    t.library = "images"
+    t.image = "ubuntu.img"
+    t.digest = ENV["IMAGE_DIGEST"]
+    t.link = "eth0"
+    t.ssh_user = "ubuntu"
+    t.ssh_key = ENV["GUEST_KEY"]
+    t.ssh_cidr = "192.0.2.0/24"
+    public_key = File.read("#{ENV.fetch('GUEST_KEY')}.pub").strip
+    raise "Set GUEST_KEY to an Ed25519 key pair" unless public_key.match?(/\Assh-ed25519 [A-Za-z0-9+\/=]+(?: .*)?\z/)
+    public_key = public_key.split.take(2).join(" ")
+    t.user_data = <<~CLOUD
+      #cloud-config
+      disable_root: true
+      ssh_pwauth: false
+      ssh_authorized_keys:
+        - #{public_key}
+      ssh_genkeytypes: [ed25519]
+      write_files:
+        - path: /var/lib/cloud/scripts/per-boot/talos-ssh
+          permissions: '0755'
+          content: |
+            #!/bin/sh
+            set -eu
+            id=$(cloud-init query instance_id)
+            addr=$(ip -4 -o addr show scope global | awk 'NR==1 {split($4,a,"/");print a[1]}')
+            key=$(awk '{print $2}' /etc/ssh/ssh_host_ed25519_key.pub)
+            echo "VT-SSH $id $addr $key" >/dev/ttyS0
+    CLOUD
+  end
+end
