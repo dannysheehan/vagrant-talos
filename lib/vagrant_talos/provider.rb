@@ -15,6 +15,7 @@ module VagrantTalos
     Error = Driver::Error
 
     def initialize(machine)
+      super
       @machine = machine
     end
 

@@ -7,6 +7,7 @@ module VagrantTalos
     attr_accessor(*Planner::FIELDS)
 
     def initialize
+      super
       Planner::FIELDS.each { |key| public_send("#{key}=", UNSET_VALUE) }
     end
 

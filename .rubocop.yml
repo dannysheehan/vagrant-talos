@@ -1,0 +1,14 @@
+AllCops:
+  DisabledByDefault: true
+  TargetRubyVersion: 3.1
+  NewCops: disable
+  Include:
+    - "**/*.rb"
+    - "**/*.gemspec"
+    - "Rakefile"
+    - "Gemfile"
+    - "examples/Vagrantfile"
+Lint:
+  Enabled: true
+Security:
+  Enabled: true
