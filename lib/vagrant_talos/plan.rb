@@ -16,7 +16,7 @@ module VagrantTalos
 
       with_target_vms(@argv, provider: :talos, single_target: true) do |machine|
         planner = machine.provider.planner
-        result = planner.plan
+        result = planner.plan(tracked: !machine.id.nil?)
         p = machine.provider_config.settings
         machine.ui.info("#{result}: #{p[:name]} on #{p[:hostname]}, #{p[:cpu]} vCPU, " \
                         "#{p[:memory_gib]} GiB RAM, #{p[:disk_gib]} GiB disk on #{p[:pool]}. No changes applied.")

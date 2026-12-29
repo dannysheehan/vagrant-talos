@@ -1,0 +1,73 @@
+# frozen_string_literal: true
+
+require "ipaddr"
+require "base64"
+require_relative "driver"
+
+module VagrantTalos
+  class Session
+    Error = Driver::Error
+
+    def initialize(machine, driver, instance_id)
+      @machine = machine
+      @driver = driver
+      @instance_id = instance_id
+      @p = machine.provider_config.settings
+    end
+
+    def connect(env)
+      opts = env[:ssh_opts] || {}
+      if opts[:plain_mode] || !Array(opts[:extra_args]).empty?
+        raise Error, "Plain SSH and additional options are unsupported."
+      end
+      user, key = @p.values_at(:ssh_user, :ssh_key)
+      unless user.to_s.match?(/\A[a-z_][a-z0-9_-]*\z/) && key.to_s.start_with?("/") && File.file?(key)
+        raise Error, "Set ssh_user and an absolute ssh_key path."
+      end
+      ip, host_key = identity
+      known = @machine.data_dir.join("talos_known_hosts")
+      entry = "#{ip} ssh-ed25519 #{host_key}\n"
+      if known.symlink? || (known.exist? && known.read != entry)
+        raise Error, "SSH address or key changed. Verify the guest before reconnecting."
+      end
+      File.open(known, "wx", 0o600) { |f| f.write(entry) } unless known.exist?
+
+      args = ["ssh", "-F", "/dev/null", "-o", "StrictHostKeyChecking=yes",
+              "-o", "GlobalKnownHostsFile=/dev/null", "-o", "UserKnownHostsFile=\"#{known}\"",
+              "-o", "IdentitiesOnly=yes", "-o", "PasswordAuthentication=no",
+              "-o", "KbdInteractiveAuthentication=no", "-o", "ConnectTimeout=10", "-i", key]
+      args << "-t" if env[:tty]
+      args << "#{user}@#{ip}"
+      if env[:ssh_run_command]
+        system(*args, env[:ssh_run_command])
+        env[:ssh_run_exit_status] = $?.exitstatus || 1
+      else
+        exec(*args)
+      end
+    end
+
+    def identity
+      prefix = @p[:ssh_cidr].to_s
+      raise Error, "Set ssh_cidr for the guest network." unless prefix.match?(%r{\A[0-9.]+/\d+\z})
+
+      subnet = IPAddr.new(prefix)
+      log = @driver.serial(@p[:name])
+      marker = Regexp.escape(@instance_id)
+      pair = log.scan(/VT-SSH #{marker} ([0-9.]+) (AAAA[A-Za-z0-9+\/=]+)(?=\s|\z)/).last
+      raise Error, "No matching SSH identity on the VM console. Wait for cloud-init." unless pair
+
+      address = IPAddr.new(pair.first)
+      unless address.ipv4? && subnet.include?(address) && address.to_s == pair.first
+        raise Error, "Guest address outside ssh_cidr."
+      end
+      blob = Base64.strict_decode64(pair.last)
+      unless blob.bytesize == 51 && blob.start_with?("\x00\x00\x00\x0bssh-ed25519\x00\x00\x00\x20")
+        raise Error, "Invalid Ed25519 host key."
+      end
+
+      pair
+    rescue IPAddr::Error, ArgumentError
+      raise Error, "Invalid SSH address, subnet or host key."
+    end
+  end
+end

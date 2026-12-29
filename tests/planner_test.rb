@@ -37,6 +37,11 @@ class PlannerTest < Minitest::Test
     assert_raises(Error) { @planner.plan }
   end
 
+  def test_missing_tracked_definition_cannot_be_recreated
+    assert_raises(Error) { @planner.plan(tracked: true) }
+    assert_raises(Error) { @planner.plan(start: true) }
+  end
+
   def test_pending_status
     @queries["machineconfig"] = YAML.dump("spec" => YAML.dump(@planner.definition))
     assert_raises(Error) { @planner.plan }

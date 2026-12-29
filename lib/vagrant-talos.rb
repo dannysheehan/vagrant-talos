@@ -5,7 +5,7 @@ require "vagrant"
 module VagrantTalos
   class Plugin < Vagrant.plugin("2")
     name "vagrant-talos"
-    description "Inspect and plan native Talos Hypervisor virtual machines"
+    description "Manage native Talos Hypervisor virtual machines"
 
     provider(:talos, box_optional: true, defaultable: false) do
       require_relative "vagrant_talos/provider"

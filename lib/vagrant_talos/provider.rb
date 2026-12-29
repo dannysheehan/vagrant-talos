@@ -1,6 +1,8 @@
 # frozen_string_literal: true
 
+require "securerandom"
 require_relative "planner"
+require_relative "session"
 
 module VagrantTalos
   class QueryError < Vagrant::Errors::VagrantError
@@ -10,23 +12,139 @@ module VagrantTalos
   end
 
   class Provider < Vagrant.plugin("2", :provider)
+    Error = Driver::Error
+
     def initialize(machine)
       @machine = machine
     end
 
     def planner
-      Planner.new(Driver.from_env, @machine.provider_config.settings)
+      Planner.new(Driver.from_env, @machine.provider_config.settings, @machine.id || "0" * 32)
     end
 
     def state
       guest = planner.status
-      return Vagrant::MachineState.new(:not_created, "not created", "No matching VM status.") unless guest
+      unless guest
+        # Vagrant clears its ID and machine directory on :not_created.
+        return Vagrant::MachineState.new(:unknown, "missing", "Check the owned VM on Talos.") if @machine.id
+
+        return Vagrant::MachineState.new(:not_created, "not created", "No matching VM status.")
+      end
 
       _, power, stage = guest
       id = { "running" => :running, "stopped" => :poweroff }.fetch(power, :unknown)
-      Vagrant::MachineState.new(id, "#{power} (#{stage})", "Observed Talos status. No ownership claimed.")
-    rescue Driver::Error => e
+      Vagrant::MachineState.new(id, "#{power} (#{stage})", "Observed Talos status. Ownership checked before actions.")
+    rescue Error => e
       raise QueryError.new(reason: e.message)
+    end
+
+    def action(name)
+      return unless %i[up halt destroy ssh ssh_run].include?(name)
+
+      lambda do |env|
+        @driver = Driver.from_env
+        @settings = @machine.provider_config.settings
+        @name = @settings[:name]
+        @plan = Planner.new(@driver, @settings, @machine.id)
+        case name
+        when :up then up
+        when :halt then halt
+        when :destroy then destroy(env)
+        when :ssh, :ssh_run
+          raise Error, "Start the VM first." unless owned! == "running"
+
+          Session.new(@machine, @driver, @plan.instance_id).connect(env)
+        end
+        env
+      rescue Error => e
+        raise QueryError.new(reason: e.message)
+      rescue KeyError, NoMethodError, ArgumentError, TypeError, SystemCallError
+        raise QueryError.new(reason: "Unexpected local or Talos state. Inspect the VM before retrying.")
+      end
+    end
+
+    private
+
+    def matches
+      @plan.guests.select { |vm| vm.fetch("name") == @name }
+    end
+
+    def owned!
+      raise Error, "No local ownership record. Refusing adoption." unless @machine.id
+
+      status = @plan.status
+      unless matches == [@plan.definition]
+        raise Error, "Ownership or definition mismatch. Check the target and Vagrantfile."
+      end
+      unless status && status.last == "ready" && %w[running stopped].include?(status[1])
+        raise Error, "VM status is missing or transitioning. Wait and check Talos."
+      end
+
+      status[1]
+    end
+
+    def up
+      if @machine.id
+        return if owned! == "running"
+
+        @plan.plan(start: true)
+        raise Error, "Power changed during preflight." unless owned! == "stopped"
+
+        @driver.power(@name, :running)
+      else
+        owner = SecureRandom.hex(16)
+        @plan = Planner.new(@driver, @settings, owner)
+        result = @plan.plan do
+          raise Error, "VM appeared during preview." if @plan.status || !matches.empty?
+
+          # Persist before sending a request whose result could be lost.
+          @machine.id = owner
+          true
+        end
+        raise Error, "Refusing adoption." unless result == :create
+      end
+      wait("running")
+      @machine.ui.info("VM running. Allow cloud-init to finish before SSH.")
+    end
+
+    def halt
+      return if owned! == "stopped"
+
+      @driver.power(@name, :stopped)
+      wait("stopped")
+      @machine.ui.info("Gracefully stopped. Talos may restart this VM at host reboot.")
+    end
+
+    def destroy(env)
+      raise Error, "Run vagrant halt before destroy." unless owned! == "stopped"
+
+      unless env[:force_confirm_destroy]
+        answer = @machine.ui.ask("Remove stopped VM #{@name} and keep its disks? [y/N]")
+        return unless %w[y yes].include?(answer.to_s.strip.downcase)
+      end
+      @driver.preview(@plan.definition, remove: true) do
+        raise Error, "VM restarted during preview." unless owned! == "stopped"
+
+        true
+      end
+      wait("absent")
+      @machine.id = nil
+      @machine.ui.info("Removed VM definition. Disks retained. Review storage before reusing this name.")
+    end
+
+    def wait(target)
+      deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + 180
+      loop do
+        status = @plan.status
+        if target == "absent"
+          return if status.nil? && matches.empty?
+        elsif status && status[1..] == [target, "ready"] && owned! == target
+          return
+        end
+        raise Error, "Transition timed out. Inspect Talos before retrying." if Process.clock_gettime(Process::CLOCK_MONOTONIC) >= deadline
+
+        sleep 2
+      end
     end
   end
 end

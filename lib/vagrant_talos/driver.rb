@@ -67,23 +67,57 @@ module VagrantTalos
       raise Error, "Unable to run talosctl."
     end
 
-    def preview(vm)
+    def serial(name)
+      run("logs", "--kind=vm", name)
+    end
+
+    def power(name, target)
+      case target
+      when :running then run("hv", "start", name)
+      when :stopped then run("hv", "stop", name, "--graceful=true")
+      else raise Error, "Unsupported power operation."
+      end
+    end
+
+    def preview(vm, remove: false)
+      patch = vm
+      if remove
+        patch = vm.slice("apiVersion", "kind", "name").merge("$patch" => "delete")
+      end
       Tempfile.create(["talos-preview", ".yaml"]) do |file|
-        file.write(YAML.dump(vm))
+        file.write(YAML.dump(patch))
         file.flush
-        # Both streams contain parts of the diff, including private configuration.
-        output, result = Open3.capture2e(*@command, "patch", "machineconfig", "--mode=no-reboot",
-                                        "--dry-run", "--patch", "@#{file.path}")
+        args = %w[patch machineconfig --mode=no-reboot]
+        source = ["--patch", "@#{file.path}"]
+        output, result = Open3.capture2e(*@command, *args, "--dry-run", *source)
         raise Error, "Talos rejected the preview." unless result.success?
 
-        lines = output.lines.reject { |line| ["--- a", "+++ b"].include?(line.chomp) }
-        added = lines.grep(/^\+/).map { |line| line[1..] }.join
-        unless lines.grep(/^-/).empty? && Driver.documents(added) == [vm]
-          raise Error, "Preview differs from the requested VM. Review host configuration."
-        end
+        verify_diff(output, vm, remove)
+        # The caller must explicitly recheck ownership and authorize the write.
+        run(*args, *source) if block_given? && yield
       end
     rescue SystemCallError, ArgumentError
       raise Error, "Cannot generate a Talos preview."
+    end
+
+    private
+
+    def run(*args)
+      output, _, result = Open3.capture3(*@command, *args)
+      raise Error, "Talos operation failed. Inspect host state before retrying." unless result.success?
+
+      output
+    rescue SystemCallError, ArgumentError
+      raise Error, "Unable to run talosctl."
+    end
+
+    def verify_diff(output, vm, remove)
+      lines = output.lines.reject { |line| ["--- a", "+++ b"].include?(line.chomp) }
+      wanted, unexpected = remove ? ["-", "+"] : ["+", "-"]
+      change = lines.select { |line| line.start_with?(wanted) }.map { |line| line[1..] }.join
+      unless lines.none? { |line| line.start_with?(unexpected) } && Driver.documents(change) == [vm]
+        raise Error, "Preview differs from the requested VM. Review host configuration."
+      end
     end
   end
 end

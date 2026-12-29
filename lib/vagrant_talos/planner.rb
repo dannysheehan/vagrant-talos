@@ -1,16 +1,18 @@
 # frozen_string_literal: true
 
+require "digest"
 require_relative "driver"
 
 module VagrantTalos
   class Planner
     FIELDS = %i[hostname name pool mount library image digest link cpu memory_gib disk_gib
-                cpu_budget memory_budget_gib disk_budget_gib user_data].freeze
+                cpu_budget memory_budget_gib disk_budget_gib user_data ssh_key ssh_user ssh_cidr].freeze
     Error = Driver::Error
 
-    def initialize(driver, settings)
+    def initialize(driver, settings, owner = nil)
       @driver = driver
       @p = settings
+      @owner = owner
     end
 
     def status
@@ -21,31 +23,50 @@ module VagrantTalos
       @driver.inventory.assoc(@p[:name])
     end
 
-    def plan
-      vm = definition
-      current = status
+    def guests
       raw = spec("machineconfig", "persistent")
       raise Error, "Missing persistent configuration." unless raw.is_a?(String) && !raw.strip.empty?
 
       docs = Driver.documents(raw)
       raise Error, "Empty machine configuration." if docs.empty?
 
-      guests = docs.select { |doc| doc["kind"] == "VirtualMachineConfig" }
+      docs.select { |doc| doc["kind"] == "VirtualMachineConfig" }
+    end
+
+    def plan(start: false, tracked: false, &authorize)
+      vm = definition
+      current = status
+      guests = self.guests
       existing = guests.select { |guest| guest.fetch("name") == @p[:name] }
       unless existing.empty?
         raise Error, "Existing definition differs. Refusing adoption or replacement." unless existing == [vm]
         raise Error, "Guest status pending." unless current
 
+        if start
+          capacity(guests)
+          storage(creating: false)
+        end
         return :unchanged
       end
       raise Error, "Guest status exists without a matching definition." if current
 
+      raise Error, "Tracked VM missing. Inspect Talos and local state." if tracked || start
+
       capacity(guests + [vm])
       storage
-      @driver.preview(vm)
+      @driver.preview(vm, &authorize)
       :create
     rescue KeyError, NoMethodError, TypeError, ArgumentError
       raise Error, "Unrecognized host configuration or capacity data."
+    end
+
+    def instance_id
+      return "#{@p[:name]}-001" unless @owner
+
+      raise Error, "Invalid Vagrant ownership ID." unless @owner.match?(/\A[0-9a-f]{32}\z/)
+
+      target = [ENV.fetch("TALOS_NODE"), @p[:hostname], @p[:name], @owner].join("\0")
+      "vagrant-#{Digest::SHA256.hexdigest(target)}"
     end
 
     def definition
@@ -68,7 +89,7 @@ module VagrantTalos
         "disks" => [{ "name" => "root", "pool" => @p[:pool], "size" => "#{@p[:disk_gib]}GiB",
                       "bootOrder" => 1, "provision" => { "fromImage" => image } }],
         "guest" => { "cloudInit" => { "pool" => @p[:pool], "userData" => @p[:user_data],
-                                    "metaData" => "instance-id: #{name}-001\nlocal-hostname: #{name}\n" } }
+                                    "metaData" => "instance-id: #{instance_id}\nlocal-hostname: #{name}\n" } }
       }
     end
 
@@ -112,17 +133,22 @@ module VagrantTalos
       raise Error, "Insufficient VM cgroup headroom." if Integer(limit, 10) - used < needed
     end
 
-    def storage
+    def storage(creating: true)
       pool = spec("storagepoolstatuses", @p[:pool])
       mount = @p[:mount]
       rows = @driver.read("mounts").lines.map(&:split).select { |row| row.last == mount }
       unless pool["phase"] == "ready" && (pool.fetch("targetPath") + "/").start_with?(mount + "/") && rows.size == 1
         raise Error, "Check storage pool readiness and mount."
       end
-      raise Error, "Insufficient free space." unless Float(rows.first.fetch(4)) >= (@p[:disk_gib] + 1) * 1.074
+      raise Error, "Insufficient free space." unless Float(rows.first.fetch(4)) >= ((creating ? @p[:disk_gib] : 0) + 1) * 1.074
 
       files = @driver.read("hv", "storage-pool", "list", @p[:pool]).lines.map(&:split)
       raise Error, "Invalid pool listing." unless files.shift&.take(2) == %w[NODE NAME]
+      unless creating
+        raise Error, "Root disk missing." unless files.any? { |row| row.fetch(1) == "#{@p[:name]}__root.img" }
+
+        return
+      end
       if files.any? { |row| row.fetch(1).start_with?("#{@p[:name]}__") }
         raise Error, "A retained disk exists for this name."
       end
