@@ -1,0 +1,23 @@
+Vagrant.configure("2") do |config|
+  config.vm.provider :talos do |t|
+    t.hostname = "worker-1"
+    t.name = "demo"
+    t.cpu = 1
+    t.memory_gib = 1
+    t.disk_gib = 8
+    t.cpu_budget = 4
+    t.memory_budget_gib = 6
+    t.disk_budget_gib = 40
+    t.pool = "guests"
+    t.mount = "/var/mnt/guests"
+    t.library = "images"
+    t.image = "ubuntu.img"
+    t.digest = ENV["IMAGE_DIGEST"]
+    t.link = "eth0"
+    t.user_data = <<~CLOUD
+      #cloud-config
+      disable_root: true
+      ssh_pwauth: false
+    CLOUD
+  end
+end

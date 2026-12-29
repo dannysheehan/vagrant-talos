@@ -1,7 +1,7 @@
 Gem::Specification.new do |spec|
   spec.name = "vagrant-talos"
   spec.version = "0.1.0.pre.1"
-  spec.summary = "Read native Talos Hypervisor VM status from Vagrant"
+  spec.summary = "Inspect and plan native Talos Hypervisor VMs from Vagrant"
   spec.authors = ["Danny Sheehan"]
   spec.homepage = "https://github.com/dannysheehan/vagrant-talos"
   spec.license = "Apache-2.0"
