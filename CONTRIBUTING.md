@@ -27,5 +27,26 @@ Vagrant. Keep development tools out of runtime dependencies.
    [the roadmap](docs/roadmap.md) for lifecycle changes.
 3. After maintainer approval, tag the reviewed commit with its version,
    build from a clean checkout and record the SHA-256 checksum.
-4. Verify ownership of the gem name before a separate publishing decision.
-   CI has no publishing credentials or release step.
+4. Publish a GitHub release with the verified gem and SHA256SUMS. Keep the
+   original checksum independently. Publishing on GitHub does not push the gem
+   to RubyGems.
+5. Once the maintainer approves distribution on RubyGems, use the manual
+   [publishing workflow](.github/workflows/publish.yml) on `main`. Enter the
+   version without a leading `v` and the tested gem's SHA-256. The workflow
+   verifies the published asset and uploads those exact bytes. Never supply
+   a long-lived gem token.
+
+### Trusted publisher setup
+
+Register a [pending trusted publisher](https://rubygems.org/profile/oidc/pending_trusted_publishers)
+for `vagrant-talos` with owner `dannysheehan`, repository `vagrant-talos`,
+workflow filename `publish.yml` and environment `rubygems`. Set the numeric
+RubyGems account ID shown on that page as the GitHub environment variable
+`RUBYGEMS_OWNER_ID` for the first push. Restrict that environment to the
+`main` branch. After the first push, confirm ownership on RubyGems and
+remove the variable. Existing gems need a trusted publisher configured in
+the gem's settings.
+
+Review changes to the workflow and the environment carefully. Only the
+publishing job requests an OIDC token. It uses no source checkout or build
+scripts. See [RubyGems trusted publishing](https://guides.rubygems.org/trusted-publishing/).

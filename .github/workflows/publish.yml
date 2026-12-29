@@ -1,0 +1,71 @@
+name: Publish to RubyGems
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Released gem version without the v prefix
+        required: true
+        type: string
+      sha256:
+        description: Approved SHA-256 of the tested gem (64 lowercase hex digits)
+        required: true
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: rubygems-publish
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.repository == 'dannysheehan/vagrant-talos' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: rubygems
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Verify the published GitHub asset before requesting credentials
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+          EXPECTED: ${{ inputs.sha256 }}
+          OWNER_ID: ${{ vars.RUBYGEMS_OWNER_ID }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$VERSION" =~ ^[0-9]+([.][0-9A-Za-z]+)+$ ]]
+          [[ "$EXPECTED" =~ ^[0-9a-f]{64}$ ]]
+          [[ -z "$OWNER_ID" || "$OWNER_ID" =~ ^[0-9]+$ ]]
+          file="vagrant-talos-$VERSION.gem"
+          tag="v$VERSION"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" --jq .draft)" = false
+          gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern "$file"
+          printf '%s  %s\n' "$EXPECTED" "$file" | sha256sum --check
+          ruby -rrubygems/package -e '
+            package = Gem::Package.new(ARGV.fetch(0))
+            package.verify
+            abort "Unexpected gem name" unless package.spec.name == "vagrant-talos"
+            abort "Unexpected gem version" unless package.spec.version.to_s == ENV.fetch("VERSION")
+          ' "$file"
+          code=$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' \
+            https://rubygems.org/api/v1/gems/vagrant-talos.json)
+          case "$code" in
+            404) test -n "$OWNER_ID" || { echo "Set RUBYGEMS_OWNER_ID for the first push."; exit 1; }
+                 echo "FIRST_OWNER=$OWNER_ID" >> "$GITHUB_ENV" ;;
+            200) echo 'FIRST_OWNER=' >> "$GITHUB_ENV" ;;
+            *) echo "RubyGems lookup failed with HTTP $code"; exit 1 ;;
+          esac
+
+      - name: Exchange GitHub OIDC identity for short-lived credentials
+        uses: rubygems/configure-rubygems-credentials@c6ca7f4bac0e29c9bde8eeae0a0a986b27efa05f # v2.2.0
+        with:
+          trusted-publisher: 'true'
+          owner: ${{ env.FIRST_OWNER }}
+
+      - name: Push the verified gem
+        env:
+          VERSION: ${{ inputs.version }}
+        run: gem push --host https://rubygems.org "vagrant-talos-$VERSION.gem"
