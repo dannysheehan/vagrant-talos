@@ -123,3 +123,9 @@ home and SSH key. Neither suite needs cluster access.
 
 See the [roadmap](docs/roadmap.md), [contribution guide](CONTRIBUTING.md)
 and [security policy](SECURITY.md). Licensed under [Apache 2.0](LICENSE).
+
+## AI-assisted development
+
+The maintainer used AI tools to help write the plugin, develop tests and
+draft documentation. The maintainer decides which changes to merge and
+which versions to release.
