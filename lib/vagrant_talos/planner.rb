@@ -5,7 +5,7 @@ require_relative "driver"
 
 module VagrantTalos
   class Planner
-    FIELDS = %i[hostname name pool mount library image digest link cpu memory_gib disk_gib
+    FIELDS = %i[hostname name pool mount library image digest link cpu memory_gib memory_mib disk_gib
                 cpu_budget memory_budget_gib disk_budget_gib user_data ssh_key ssh_user ssh_cidr].freeze
     Error = Driver::Error
 
@@ -33,7 +33,7 @@ module VagrantTalos
       docs.select { |doc| doc["kind"] == "VirtualMachineConfig" }
     end
 
-    def plan(start: false, tracked: false, &authorize)
+    def plan(start: false, reload: false, tracked: false, &authorize)
       vm = definition
       current = status
       guests = self.guests
@@ -42,15 +42,15 @@ module VagrantTalos
         raise Error, "Existing definition differs. Refusing adoption or replacement." unless existing == [vm]
         raise Error, "Guest status pending." unless current
 
-        if start
-          capacity(guests)
+        if start || reload
+          capacity(guests, running: reload)
           storage(creating: false)
         end
         return :unchanged
       end
       raise Error, "Guest status exists without a matching definition." if current
 
-      raise Error, "Tracked VM missing. Inspect Talos and local state." if tracked || start
+      raise Error, "Tracked VM missing. Inspect Talos and local state." if tracked || start || reload
 
       capacity(guests + [vm])
       storage
@@ -69,9 +69,23 @@ module VagrantTalos
       "vagrant-#{Digest::SHA256.hexdigest(target)}"
     end
 
+    def memory_mib
+      values = @p.values_at(:memory_gib, :memory_mib).compact
+      unless values.size == 1 && values.first.is_a?(Integer) && values.first.positive?
+        raise Error, "Set exactly one positive integer memory_gib or memory_mib."
+      end
+
+      @p[:memory_mib] || @p[:memory_gib] * 1024
+    end
+
+    def memory_size
+      mib = memory_mib
+      (mib % 1024).zero? ? "#{mib / 1024}GiB" : "#{mib}MiB"
+    end
+
     def definition
       %i[name hostname pool library link image].each { |k| identifier(k) }
-      %i[cpu memory_gib disk_gib cpu_budget memory_budget_gib disk_budget_gib].each do |k|
+      %i[cpu disk_gib cpu_budget memory_budget_gib disk_budget_gib].each do |k|
         raise Error, "Set #{k} to a positive integer." unless @p[k].is_a?(Integer) && @p[k].positive?
       end
       raise Error, "Set a pinned sha256 digest." unless @p[:digest].to_s.match?(/\Asha256:[a-f0-9]{64}\z/)
@@ -83,7 +97,7 @@ module VagrantTalos
       {
         "apiVersion" => "v1alpha1", "kind" => "VirtualMachineConfig", "name" => name,
         "powerState" => "running", "cpu" => { "count" => @p[:cpu] },
-        "memory" => { "size" => "#{@p[:memory_gib]}GiB" }, "firmware" => { "type" => "uefi" },
+        "memory" => { "size" => memory_size }, "firmware" => { "type" => "uefi" },
         "console" => { "serial" => { "enabled" => true } },
         "networking" => { "interfaces" => [{ "name" => "lan", "link" => @p[:link] }] },
         "disks" => [{ "name" => "root", "pool" => @p[:pool], "size" => "#{@p[:disk_gib]}GiB",
@@ -113,24 +127,60 @@ module VagrantTalos
       size.to_i
     end
 
-    def capacity(guests)
+    def capacity(guests, running: false)
       cpu = guests.sum { |vm| vm.fetch("cpu").fetch("count") }
-      ram = guests.sum { |vm| gib(vm.fetch("memory").fetch("size")) }
+      ram = guests.sum do |vm|
+        size = vm.fetch("memory").fetch("size")
+        size.match?(/\A[1-9]\d*MiB\z/) ? size.to_i : gib(size) * 1024
+      end
       disks = guests.flat_map { |vm| vm.fetch("disks") }.select { |disk| disk.fetch("pool") == @p[:pool] }
       raise Error, "Configured CPU budget exceeded." if cpu > @p[:cpu_budget]
-      raise Error, "Configured RAM budget exceeded." if ram > @p[:memory_budget_gib]
+      raise Error, "Configured RAM budget exceeded." if ram > @p[:memory_budget_gib] * 1024
       raise Error, "Configured pool budget exceeded." if disks.sum { |d| gib(d.fetch("size")) } > @p[:disk_budget_gib]
 
-      needed = (@p[:memory_gib] * 1024 + 512) * 1024**2
-      available = @driver.read("read", "/proc/meminfo")[/^MemAvailable:\s+(\d+) kB/, 1]
-      raise Error, "Insufficient host RAM." unless available && available.to_i * 1024 >= needed
-
+      mib = 1024**2
       group = "/sys/fs/cgroup/virtualmachines.partition/memory."
       limit = @driver.read("read", group + "max").strip
-      return if limit == "max"
+      unless limit == "max"
+        ceiling = Integer(limit, 10)
+        raise Error, "Invalid VM cgroup counters." if ceiling.negative?
+        if (ram + 512) * mib > ceiling
+          raise Error, "VM cgroup limit #{ceiling / mib} MiB cannot fit #{ram} MiB configured RAM plus 512 MiB."
+        end
+      end
+
+      # Reload checks the fixed limits first. Check headroom after the VM releases its RAM.
+      return if running
+
+      needed = (memory_mib + 512) * mib
+      available = @driver.read("read", "/proc/meminfo")[/^MemAvailable:\s+(\d+) kB/, 1]
+      raise Error, "Insufficient host RAM." unless available && available.to_i * 1024 >= needed
+      return unless ceiling
 
       used = Integer(@driver.read("read", group + "current"), 10)
-      raise Error, "Insufficient VM cgroup headroom." if Integer(limit, 10) - used < needed
+      raise Error, "Invalid VM cgroup counters." if used.negative?
+
+      free = ceiling - used
+      return if free >= needed
+
+      # Keep 256 MiB immediately available even when clean pages look reclaimable.
+      credit = free >= 256 * mib ? cache_allowance(group, used) : 0
+      return if free + credit >= needed
+
+      raise Error, "Insufficient VM cgroup headroom. Free #{free / mib} MiB, cache credit #{credit / mib} MiB, " \
+                   "need #{needed / mib} MiB including overhead (minimum 256 MiB free)."
+    end
+
+    def cache_allowance(group, used)
+      stats = @driver.read("read", group + "stat").lines.to_h do |line|
+        key, value = line.split
+        raise Error, "Invalid cgroup statistic." unless value&.match?(/\A\d+\z/)
+
+        [key, value.to_i]
+      end
+      inactive = [stats.fetch("inactive_file"), stats.fetch("file"), used].min
+      excluded = %w[file_dirty file_writeback file_mapped shmem unevictable].sum { |k| stats.fetch(k) }
+      ((inactive - excluded) / 2).clamp(0, 1024**3)
     end
 
     def storage(creating: true)

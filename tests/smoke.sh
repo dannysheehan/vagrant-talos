@@ -48,8 +48,27 @@ FAKE
 chmod 700 ssh
 PATH="$work:$PATH" vagrant ssh -c hostname >out
 grep -F verified out
+cat >scp <<'FAKE'
+#!/bin/sh
+case "$*" in
+  *StrictHostKeyChecking=yes*talos_known_hosts*ubuntu@192.0.2.20:/tmp/test.tar) echo uploaded ;;
+  *) exit 2 ;;
+esac
+FAKE
+chmod 700 scp
+PATH="$work:$PATH" vagrant upload plugin.gem /tmp/test.tar >out
+grep -F uploaded out
+if PATH="$work:$PATH" vagrant upload plugin.gem /tmp/failed.tar >out 2>&1; then exit 1; fi
+grep -F 'SFTP upload failed' out
+if TEST_MODE=low_limit vagrant reload >out 2>&1; then exit 1; fi
+grep -F 'VM cgroup limit' out
+test "$(cat power)" = running
+vagrant reload
+test "$(cat power)" = running
 cp .vagrant/machines/default/talos/id saved_id
 printf '%032d' 0 >.vagrant/machines/default/talos/id
+if PATH="$work:$PATH" vagrant upload plugin.gem /tmp/test.tar >out 2>&1; then exit 1; fi
+grep -F 'Ownership or definition mismatch' out
 if vagrant halt >out 2>&1; then exit 1; fi
 grep -F 'Ownership or definition mismatch' out
 test "$(cat power)" = running

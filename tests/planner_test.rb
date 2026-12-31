@@ -40,6 +40,21 @@ class PlannerTest < Minitest::Test
   def test_missing_tracked_definition_cannot_be_recreated
     assert_raises(Error) { @planner.plan(tracked: true) }
     assert_raises(Error) { @planner.plan(start: true) }
+    assert_raises(Error) { @planner.plan(reload: true) }
+  end
+
+  def test_reload_checks_fixed_limits_before_shutdown_and_headroom_on_start
+    @queries["machineconfig"] = YAML.dump("spec" => YAML.dump(@planner.definition))
+    @queries["virtualmachinestatuses"] = "metadata: {id: demo}\nspec: {powerState: running, stage: ready}"
+    @queries["/proc/meminfo"] = "MemAvailable: 400000 kB"
+    assert_match(/Root disk missing/, assert_raises(Error) { @planner.plan(reload: true) }.message)
+    @queries["storage-pool"] += "node demo__root.img 8\n"
+    assert_equal :unchanged, @planner.plan(reload: true)
+    @queries["/sys/fs/cgroup/virtualmachines.partition/memory.max"] = (1024**3).to_s
+    assert_match(/cgroup limit/, assert_raises(Error) { @planner.plan(reload: true) }.message)
+    @queries["/sys/fs/cgroup/virtualmachines.partition/memory.max"] = "max"
+    @queries["virtualmachinestatuses"] = "metadata: {id: demo}\nspec: {powerState: stopped, stage: ready}"
+    assert_match(/Insufficient host RAM/, assert_raises(Error) { @planner.plan(start: true) }.message)
   end
 
   def test_pending_status
@@ -70,11 +85,89 @@ class PlannerTest < Minitest::Test
     end
   end
 
+  def test_mib_guest_and_mixed_budget
+    @settings[:memory_mib] = 768
+    assert_raises(Error) { @planner.definition }
+    @settings.delete(:memory_gib)
+    assert_equal "768MiB", @planner.definition.dig("memory", "size")
+    other = @planner.definition.merge("name" => "other")
+    @queries["machineconfig"] = YAML.dump("spec" => YAML.dump(other))
+    @settings[:memory_mib] = 1024
+    assert_equal "1GiB", @planner.memory_size
+    @settings[:memory_budget_gib] = 1
+    assert_raises(Error) { @planner.plan }
+    @settings[:memory_mib] = 0
+    assert_raises(Error) { @planner.definition }
+  end
+
   def test_cgroup_headroom
     group = "/sys/fs/cgroup/virtualmachines.partition/memory."
     @queries[group + "max"] = (2 * 1024**3).to_s
     @queries[group + "current"] = (1024**3).to_s
     assert_raises(Error) { @planner.plan }
+  end
+
+  def test_cache_excludes_dirty_mapped_shared_and_unevictable_pages
+    group = "/sys/fs/cgroup/virtualmachines.partition/memory."
+    mib = 1024**2
+    @queries[group + "max"] = (4096 * mib).to_s
+    @queries[group + "current"] = (2816 * mib).to_s
+    stats = { "file" => 1024, "inactive_file" => 512, "file_dirty" => 0,
+              "file_writeback" => 0, "file_mapped" => 0, "shmem" => 0, "unevictable" => 0 }
+    render = -> { stats.map { |k, v| "#{k} #{v * mib}" }.join("\n") }
+    @driver.singleton_class.remove_method(:preview)
+    @driver.define_singleton_method(:preview) { |_| nil }
+    @queries[group + "stat"] = render.call
+    assert_equal :create, @planner.plan
+    %w[file_dirty file_writeback file_mapped shmem unevictable].each do |key|
+      stats[key] = 1
+      @queries[group + "stat"] = render.call
+      assert_raises(Error) { @planner.plan }
+      stats[key] = 0
+    end
+    @queries[group + "stat"] = "file 0"
+    assert_raises(Error) { @planner.plan }
+    stats["inactive_file"] = 1024
+    @queries[group + "stat"] = render.call
+    @queries[group + "current"] = (3072 * mib).to_s
+    assert_equal :create, @planner.plan
+    @queries[group + "current"] = (3072 * mib + 1).to_s
+    assert_raises(Error) { @planner.plan }
+  end
+
+  def test_cache_credit_cannot_exceed_one_gib
+    group = "/sys/fs/cgroup/virtualmachines.partition/memory."
+    mib = 1024**2
+    @queries[group + "max"] = (4096 * mib).to_s
+    @queries[group + "current"] = (3584 * mib + 1).to_s
+    @queries[group + "stat"] = "file 3221225472\ninactive_file 3221225472\nfile_mapped 0\n" \
+                               "file_dirty 0\nfile_writeback 0\nshmem 0\nunevictable 0"
+    error = assert_raises(Error) { @planner.plan }
+    assert_includes error.message, "cache credit 1024 MiB"
+    @queries[group + "current"] = "-1"
+    assert_raises(Error) { @planner.plan }
+  end
+
+  def test_cached_restart_respects_limit_and_free_reserve
+    group = "/sys/fs/cgroup/virtualmachines.partition/memory."
+    mib = 1024**2
+    @settings.delete(:memory_gib)
+    @settings.merge!(memory_mib: 768, memory_budget_gib: 4, cpu_budget: 4, disk_budget_gib: 32)
+    other = @planner.definition.merge("name" => "other", "memory" => { "size" => "3GiB" })
+    @queries["machineconfig"] = YAML.dump("spec" => YAML.dump_stream(other, @planner.definition))
+    @queries["virtualmachinestatuses"] = "metadata: {id: demo}\nspec: {powerState: stopped, stage: ready}"
+    @queries[group + "max"] = (5120 * mib).to_s
+    @queries[group + "current"] = (4375 * mib).to_s
+    @queries[group + "stat"] = "file 1955581952\ninactive_file 1953136640\nfile_mapped 27082752\n" \
+                               "file_dirty 0\nfile_writeback 0\nshmem 90112\nunevictable 0"
+    @queries["storage-pool"] += "node demo__root.img 8\n"
+    2.times { assert_equal :unchanged, @planner.plan(start: true) }
+    @queries[group + "current"] = (4864 * mib + 1).to_s
+    error = assert_raises(Error) { @planner.plan(start: true) }
+    assert_includes error.message, "Free 255 MiB"
+    @queries[group + "current"] = "0"
+    @queries[group + "max"] = (4352 * mib - 1).to_s
+    assert_raises(Error) { @planner.plan(start: true) }
   end
 
   def test_invalid_fields

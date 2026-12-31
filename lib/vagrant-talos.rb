@@ -13,6 +13,11 @@ module VagrantTalos
       Provider
     end
 
+    communicator(:talos) do
+      require_relative "vagrant_talos/communicator"
+      Communicator
+    end
+
     config(:talos, :provider) do
       require_relative "vagrant_talos/config"
       Config

@@ -35,6 +35,13 @@ class SessionTest < Minitest::Test
     assert_raises(VagrantTalos::Driver::Error) { identity(marker + "\\x0dextra") }
   end
 
+  def test_reject_unsafe_upload_before_contacting_guest
+    ["../escape", "/tmp/../test", "/tmp/x;true", "/tmp/a b", ""].each do |path|
+      assert_raises(VagrantTalos::Driver::Error) { @session.upload(__FILE__, path) }
+    end
+    assert_raises(VagrantTalos::Driver::Error) { @session.upload(__dir__, "/tmp/test") }
+  end
+
   def test_no_ssh_option_override
     assert_raises(VagrantTalos::Driver::Error) { @session.connect(ssh_opts: { plain_mode: true }) }
     assert_raises(VagrantTalos::Driver::Error) { @session.connect(ssh_opts: { extra_args: ["-v"] }) }

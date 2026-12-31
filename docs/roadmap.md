@@ -21,7 +21,27 @@ checks on Linux with Vagrant 2.4.9 and talosctl 1.15.0.
 - Halt again, destroy the definition, verify disk retention and confirm
   planning the same name fails.
 
-The test covered one guest with an unchanged DHCP address. Other images,
-network topologies and controller platforms still need validation.
+A separate Ubuntu 24.04.5 guest with 768 MiB RAM exercised single-file
+upload, Debian package installation and nftables persistence. Initial reload
+stopped at the memory check after the guest populated the file cache. After
+the bounded cache accounting change, the same guest passed 26 pre-reboot
+checks, a graceful reload with a new Linux boot ID and six restore checks.
+
+An earlier local build of 0.1.0.pre.2 passed the Linux x86-64 package
+test matrix on 16 guests (512 checks). The matrix predates the reload
+checks that now run before shutdown. It exercised Ubuntu 22.04, 24.04 and
+26.04, Debian 12, 13 and Forky daily, Rocky Linux 9 and 10, AlmaLinux
+8, 9 and 10, Fedora 44 and 45, Amazon Linux 2023, and openSUSE Leap
+15.6 and 16.1. Each guest used 1 vCPU and 768 MiB of RAM. Each completed
+26 fixture checks before reload and six checks after a verified boot ID
+change. These results include retries.
+
+- Amazon Linux needed temporary guest swap for DNF metadata at this RAM size.
+- Forky needed an explicit DHCP fallback for the virtio interface.
+- Fedora 44 reported a cloud-init hostname warning. The runner verified
+  the expected hostname and rejected any other warning.
+- The conditional firewalld coexistence check did not run on these images.
+
+Other network topologies and controller platforms still need validation.
 The packaged smoke test exercises these actions against a simulated host.
 No Kubernetes controller or Corral service is required by this design.

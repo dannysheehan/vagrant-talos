@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Support guest memory in MiB and report free memory and bounded cache credit on capacity failures. Check configured RAM against the VM cgroup limit before creating or restarting guests.
+
+- Add single-file upload via the Talos communicator and graceful reload for owned guests. Check static capacity limits and storage before stopping a running guest.
+
+## 0.1.0.pre.1
+
 - Accept the escaped serial carriage return emitted by talosctl when reading the SSH host key.
 
 - Add guarded create, restart, SSH, graceful stop and disk-preserving retirement.
