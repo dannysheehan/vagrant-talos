@@ -5,9 +5,10 @@ Create and manage native Talos Hypervisor VMs from a Vagrantfile.
 This community project is independent of HashiCorp and Sidero Labs.
 
 **Experimental.** The provider supports one VM per action, cloud-init,
-SSH, single-file upload, graceful stop, reload and removal of stopped VM definitions.
+SSH, single-file upload, shell provisioning, graceful stop, reload and
+removal of stopped VM definitions.
 No RubyGems release has been published. Test on a disposable host first.
-No synced folders, Vagrant provisioners, resize, forced power-off or disk deletion.
+No synced folders, other provisioners, resize, forced power-off or disk deletion.
 
 ## Build and try it
 
@@ -46,7 +47,13 @@ vagrant talos-plan
 ```
 
 Status looks up the configured name. An absent runtime status alone cannot
-establish that a name is free. Planning also checks the persistent definition.
+establish that a name is free. Planning reads the machine configuration
+in a single Talos list request. When both active and persistent records
+exist, their contents must match. Talos 1.15 can [skip publishing the
+persistent record](https://github.com/siderolabs/talos/blob/v1.15.0/internal/app/machined/pkg/controllers/config/acquire.go#L220-L229)
+when booting from STATE alone. In that case the provider accepts only
+the initial active revision (version 1). Stop and inspect pending or
+temporary host changes if the check fails.
 A matching definition and status return `unchanged`. Drift, an orphaned
 status, a retained disk for that name or a failed query stops the plan.
 Use `vagrant talos-plan NAME` to select one Vagrant machine in a multi-VM file.
@@ -101,11 +108,11 @@ SSH uses the system OpenSSH client with provider settings. Plain mode,
 extra SSH options and Vagrant's built-in SSH communicator are unsupported.
 
 Keep the local `.vagrant` directory and the original settings. Ownership is
-checked against the complete persistent definition, including the instance
+checked against the complete machine definition, including the instance
 marker derived from the local ID, target address, hostname and VM name.
 The marker prevents accidental adoption. Anyone with administrative access
 to Talos can change the configuration. A failed creation may leave a local
-ID even if no VM was created. Inspect persistent configuration, runtime status
+ID even if no VM was created. Inspect machine configuration, runtime status
 and storage before recovering local state. Never copy another guest's ID.
 Restore the original Vagrantfile if a drift check fails.
 
@@ -123,6 +130,57 @@ limit, mount and root disk. After shutdown it checks available memory and
 storage again. If the restart fails, inspect `vagrant status` and resolve the
 failure before retrying `vagrant up`. For automation, wait for SSH after both `up` and `reload`
 and check `cloud-init status --wait` before running guest tests.
+
+### Shell provisioning
+
+Use a trusted Linux guest with cloud-init, OpenSSH, SFTP, `timeout` and an
+executable `/tmp`. The key must be usable without an interactive prompt.
+Keep `config.vm.communicator = :talos` and add the following inside the
+example's `Vagrant.configure` block.
+
+```ruby
+config.vm.provision "check", type: "shell", privileged: false,
+  inline: 'id -un && uname -r'
+config.vm.provision "setup", type: "shell", path: "setup.sh",
+  args: ["lab"], env: { "ROLE" => "web" }
+```
+
+Save this example as `setup.sh` beside the Vagrantfile. The default
+privileged mode requires passwordless sudo. Set `privileged: false` to
+run as the SSH user instead.
+
+```sh
+#!/bin/sh
+set -eu
+echo "Configuring $ROLE for $1"
+```
+
+```zsh
+vagrant up --provider=talos           # Provision on first start
+vagrant provision --provision-with check
+vagrant provision                    # Rerun on a running guest
+vagrant reload --provision           # Restart and rerun
+vagrant up --no-provision            # Skip provisioning
+```
+
+Vagrant selects scripts by name and run mode. Normal repeat starts skip
+completed once-only provisioners. For an existing VM use `vagrant provision`
+after adding scripts. The provider checks ownership, waits up to 180 seconds
+for verified SSH and runs `timeout 180 cloud-init status --wait`. Any nonzero
+cloud-init status stops provisioning, including warnings. Each script gets
+a private temporary directory. Cleanup runs even when upload or execution
+fails. If SSH disconnects, check for leftover `/tmp/vagrant-talos-*`
+directories on that guest.
+
+Treat scripts, arguments and environment values as trusted shell input.
+Keep secrets out of commands and output. Vagrant displays both guest
+output streams. If a script fails, inspect the guest and rerun the named
+provisioner explicitly after fixing it. Vagrant can record its run marker
+before a script finishes. There is no rollback of guest changes.
+
+Use inline scripts or local files. Remote URLs, custom upload paths,
+provisioner-triggered reboots and communicator resets are unsupported.
+Use `vagrant reload` for a graceful restart.
 
 ## Retire the guest
 

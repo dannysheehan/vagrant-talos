@@ -3,6 +3,7 @@
 require "securerandom"
 require_relative "planner"
 require_relative "session"
+require_relative "provision"
 
 module VagrantTalos
   class QueryError < Vagrant::Errors::VagrantError
@@ -40,7 +41,7 @@ module VagrantTalos
     end
 
     def action(name)
-      return unless %i[up halt reload destroy ssh ssh_run talos_upload].include?(name)
+      return unless %i[up halt reload provision destroy ssh ssh_run talos_upload].include?(name)
 
       lambda do |env|
         @driver = Driver.from_env
@@ -48,15 +49,12 @@ module VagrantTalos
         @name = @settings[:name]
         @plan = Planner.new(@driver, @settings, @machine.id)
         case name
-        when :up then up
+        when :up, :reload, :provision
+          lifecycle(name, env)
         when :halt then halt
-        when :reload
-          @plan.plan(reload: true) if owned! == "running"
-          halt
-          up
         when :destroy then destroy(env)
         when :ssh, :ssh_run, :talos_upload
-          raise Error, "Start the VM first." unless owned! == "running"
+          require_running!
 
           session = Session.new(@machine, @driver, @plan.instance_id)
           if name == :talos_upload
@@ -73,7 +71,52 @@ module VagrantTalos
       end
     end
 
+    # The native shell provisioner asks for a username. Only expose it
+    # inside the verified session, never enable the default SSH transport.
+    def ssh_info
+      { username: @settings[:ssh_user] } if @provisioning
+    end
+
+    def with_shell(config)
+      require_running!
+      session = Session.new(@machine, @driver, @plan.instance_id)
+      session.wait_for_guest
+      require_running!
+      session.with_script do |path|
+        config.upload_path = path
+        @provisioning = true
+        @machine.communicate.with_script(session, path) { yield }
+      ensure
+        @provisioning = false
+        config.upload_path = nil
+      end
+    end
+
     private
+
+    def require_running!
+      raise Error, "Start the VM first." unless owned! == "running"
+    end
+
+    def lifecycle(name, env)
+      boot = lambda do |_env|
+        case name
+        when :provision then require_running!
+        when :up then up
+        when :reload
+          @plan.plan(reload: true) if owned! == "running"
+          halt
+          up
+        end
+      end
+      return boot.call(env) if @machine.config.vm.provisioners.empty? || env[:provision_enabled] == false
+
+      # Vagrant can unlink another ID's provision marker before invoking
+      # the boot action. Check ownership first, including failed requests.
+      owned! if @machine.id
+      Provision.validate!(@machine)
+      Provision.new(boot, env).call(env)
+    end
 
     def matches
       @plan.guests.select { |vm| vm.fetch("name") == @name }

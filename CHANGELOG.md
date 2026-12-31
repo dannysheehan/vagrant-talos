@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Run Vagrant shell provisioners on owned Linux guests using the pinned SSH identity and private per-script uploads.
+- Accept the initial active Talos 1.15 configuration after a STATE boot. Reject conflicting records and unverified later revisions.
+
 - Support guest memory in MiB and report free memory and bounded cache credit on capacity failures. Check configured RAM against the VM cgroup limit before creating or restarting guests.
 
 - Add single-file upload via the Talos communicator and graceful reload for owned guests. Check static capacity limits and storage before stopping a running guest.

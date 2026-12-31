@@ -42,6 +42,15 @@ change. These results include retries.
   the expected hostname and rejected any other warning.
 - The conditional firewalld coexistence check did not run on these images.
 
+A separate Ubuntu 24.04 hardware test used the packaged shell provisioner
+on a previously rebooted Talos 1.15 worker with a 1 GiB guest. First boot ran
+an unprivileged inline script and a local script as root with arguments
+and an environment variable. Repeat up skipped both. A named failure
+reported exit 17 and left no script directory. A named reload changed the
+boot ID and repeated only the selected script. After halt and destroy,
+the host configuration matched its original contents. The disposable disk
+was removed separately. The 16-guest matrix did not exercise this feature.
+
 Other network topologies and controller platforms still need validation.
 The packaged smoke test exercises these actions against a simulated host.
 No Kubernetes controller or Corral service is required by this design.
