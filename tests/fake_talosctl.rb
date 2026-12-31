@@ -30,7 +30,7 @@ when %w[get machineconfig persistent -o yaml]
 when %w[read /proc/meminfo]
   puts "MemAvailable: 8000000 kB"
 when %w[read /sys/fs/cgroup/virtualmachines.partition/memory.max]
-  puts 8 * 1024**3
+  puts (mode == "low_limit" ? 1 : 8) * 1024**3
 when %w[read /sys/fs/cgroup/virtualmachines.partition/memory.current]
   puts 1024**3
 when %w[get storagepoolstatuses guests -o yaml]

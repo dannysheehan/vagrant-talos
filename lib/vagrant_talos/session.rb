@@ -20,6 +20,31 @@ module VagrantTalos
       if opts[:plain_mode] || !Array(opts[:extra_args]).empty?
         raise Error, "Plain SSH and additional options are unsupported."
       end
+      args, target = connection
+      args.unshift("ssh")
+      args << "-t" if env[:tty]
+      args << target
+      if env[:ssh_run_command]
+        system(*args, env[:ssh_run_command])
+        env[:ssh_run_exit_status] = $?.exitstatus || 1
+      else
+        exec(*args)
+      end
+    end
+
+    def upload(from, to)
+      source = File.expand_path(from)
+      unless File.file?(source) && to.to_s.match?(%r{\A/?[\w.-]+(?:/[\w.-]+)*\z}) &&
+             !to.split("/").any? { |part| %w[. ..].include?(part) }
+        raise Error, "Upload requires one file and a simple guest file path."
+      end
+
+      args, target = connection
+      ok = system("scp", "-s", *args, "--", source, "#{target}:#{to}")
+      raise Error, "SFTP upload failed." unless ok
+    end
+
+    def connection
       user, key = @p.values_at(:ssh_user, :ssh_key)
       unless user.to_s.match?(/\A[a-z_][a-z0-9_-]*\z/) && key.to_s.start_with?("/") && File.file?(key)
         raise Error, "Set ssh_user and an absolute ssh_key path."
@@ -32,18 +57,11 @@ module VagrantTalos
       end
       File.open(known, "wx", 0o600) { |f| f.write(entry) } unless known.exist?
 
-      args = ["ssh", "-F", "/dev/null", "-o", "StrictHostKeyChecking=yes",
+      args = ["-F", "/dev/null", "-o", "StrictHostKeyChecking=yes",
               "-o", "GlobalKnownHostsFile=/dev/null", "-o", "UserKnownHostsFile=\"#{known}\"",
               "-o", "IdentitiesOnly=yes", "-o", "PasswordAuthentication=no",
               "-o", "KbdInteractiveAuthentication=no", "-o", "ConnectTimeout=10", "-i", key]
-      args << "-t" if env[:tty]
-      args << "#{user}@#{ip}"
-      if env[:ssh_run_command]
-        system(*args, env[:ssh_run_command])
-        env[:ssh_run_exit_status] = $?.exitstatus || 1
-      else
-        exec(*args)
-      end
+      [args, "#{user}@#{ip}"]
     end
 
     def identity

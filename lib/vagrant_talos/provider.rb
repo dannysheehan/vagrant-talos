@@ -40,7 +40,7 @@ module VagrantTalos
     end
 
     def action(name)
-      return unless %i[up halt destroy ssh ssh_run].include?(name)
+      return unless %i[up halt reload destroy ssh ssh_run talos_upload].include?(name)
 
       lambda do |env|
         @driver = Driver.from_env
@@ -50,11 +50,20 @@ module VagrantTalos
         case name
         when :up then up
         when :halt then halt
+        when :reload
+          @plan.plan(reload: true) if owned! == "running"
+          halt
+          up
         when :destroy then destroy(env)
-        when :ssh, :ssh_run
+        when :ssh, :ssh_run, :talos_upload
           raise Error, "Start the VM first." unless owned! == "running"
 
-          Session.new(@machine, @driver, @plan.instance_id).connect(env)
+          session = Session.new(@machine, @driver, @plan.instance_id)
+          if name == :talos_upload
+            session.upload(env.fetch(:source_file), env.fetch(:guest_path))
+          else
+            session.connect(env)
+          end
         end
         env
       rescue Error => e

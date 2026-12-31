@@ -5,7 +5,7 @@ Create and manage native Talos Hypervisor VMs from a Vagrantfile.
 This community project is independent of HashiCorp and Sidero Labs.
 
 **Experimental.** The provider supports one VM per action, cloud-init,
-SSH, graceful stop, restart and removal of stopped VM definitions.
+SSH, single-file upload, graceful stop, reload and removal of stopped VM definitions.
 No RubyGems release has been published. Test on a disposable host first.
 No synced folders, Vagrant provisioners, resize, forced power-off or disk deletion.
 
@@ -18,7 +18,7 @@ uses only the locally built gem. No Ansible, Corral or Vagrant box is needed.
 ```zsh
 gem build vagrant-talos.gemspec
 export VAGRANT_HOME="$(mktemp -d)"
-vagrant plugin install ./vagrant-talos-0.1.0.pre.1.gem --plugin-clean-sources
+vagrant plugin install ./vagrant-talos-0.1.0.pre.2.gem --plugin-clean-sources
 export TALOS_NODE=192.0.2.10
 export TALOSCTL=/opt/talos/bin/talosctl
 export TALOSCONFIG=/secure/talosconfig
@@ -54,9 +54,16 @@ Use `vagrant talos-plan NAME` to select one Vagrant machine in a multi-VM file.
 For a new guest, the planner counts all configured VMs, including stopped
 guests. CPU and RAM limits apply per host. The disk limit applies to the
 selected pool. Choose budgets that leave space for the host and other workloads.
-This version expects whole GiB allocations and a local mounted pool.
+Set either `memory_gib` or `memory_mib` for guest RAM. The provider expects
+whole GiB disk allocations and a local mounted pool.
 It checks available RAM and VM cgroup headroom with a 512 MiB allowance,
 free space for the disk plus 1 GiB, and the image filename and digest.
+For a finite VM cgroup limit, the configured RAM of all guests plus
+512 MiB must fit under the limit. At least 256 MiB must be immediately
+free. When checking the requested guest plus 512 MiB, the planner also
+credits up to half the estimated clean inactive file cache, capped at 1 GiB.
+It discounts dirty, writeback, mapped, shared and unevictable pages.
+Reclaim is an estimate, so keep conservative host budgets.
 The example uses UEFI, one root disk, macvtap and public-key login as the image default user.
 
 Planning reads privileged machine configuration and sends a Talos
@@ -76,6 +83,8 @@ vagrant up --provider=talos
 vagrant status
 vagrant ssh -c 'cloud-init status --wait'
 vagrant ssh
+vagrant upload ./payload.tar /tmp/payload.tar
+vagrant reload
 vagrant halt
 vagrant up
 ```
@@ -99,6 +108,21 @@ to Talos can change the configuration. A failed creation may leave a local
 ID even if no VM was created. Inspect persistent configuration, runtime status
 and storage before recovering local state. Never copy another guest's ID.
 Restore the original Vagrantfile if a drift check fails.
+
+### Upload and reload
+
+Enable `config.vm.communicator = :talos` as in the example for `vagrant upload`.
+The communicator supports a single regular file and a simple remote file path.
+It uses the controller's OpenSSH `scp -s` (SFTP) with the same ownership and
+host-key checks as SSH. Directory transfers, compression, downloads and
+temporary destinations are unsupported.
+
+`vagrant reload` gracefully halts and starts an owned guest. It never creates
+an absent guest. Before shutdown it checks the configured budgets, cgroup
+limit, mount and root disk. After shutdown it checks available memory and
+storage again. If the restart fails, inspect `vagrant status` and resolve the
+failure before retrying `vagrant up`. For automation, wait for SSH after both `up` and `reload`
+and check `cloud-init status --wait` before running guest tests.
 
 ## Retire the guest
 

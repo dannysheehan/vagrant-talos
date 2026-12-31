@@ -19,7 +19,7 @@ module VagrantTalos
         result = planner.plan(tracked: !machine.id.nil?)
         p = machine.provider_config.settings
         machine.ui.info("#{result}: #{p[:name]} on #{p[:hostname]}, #{p[:cpu]} vCPU, " \
-                        "#{p[:memory_gib]} GiB RAM, #{p[:disk_gib]} GiB disk on #{p[:pool]}. No changes applied.")
+                        "#{planner.memory_size} RAM, #{p[:disk_gib]} GiB disk on #{p[:pool]}. No changes applied.")
       end
       0
     rescue Driver::Error => e
