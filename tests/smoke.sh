@@ -5,11 +5,13 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 export VAGRANT_HOME="$work/home" VAGRANT_DEFAULT_PROVIDER=talos CHECKPOINT_DISABLE=1
 export TALOSCONFIG="$work/config" TALOS_NODE=192.0.2.10 TALOSCTL="$work/client"
-export IMAGE_DIGEST="sha256:$(printf '%064d' 0 | tr 0 a)"
+export IMAGE_DIGEST
+IMAGE_DIGEST="sha256:$(printf '%064d' 0 | tr 0 a)"
 export GUEST_KEY="$work/test_key"
 ssh-keygen -q -t ed25519 -N '' -C test -f "$GUEST_KEY"
 cp tests/fake_talosctl.rb "$TALOSCTL"
 chmod 700 "$TALOSCTL"
+cp tests/provision.sh "$work/"
 cp examples/Vagrantfile "$work/"
 if [ "$#" -eq 1 ]; then
   cp "$1" "$work/plugin.gem"
@@ -65,8 +67,14 @@ grep -F 'VM cgroup limit' out
 test "$(cat power)" = running
 vagrant reload
 test "$(cat power)" = running
+export PATH="$work:$PATH"
+sh provision.sh
+cp .vagrant/machines/default/talos/action_provision saved_marker
 cp .vagrant/machines/default/talos/id saved_id
 printf '%032d' 0 >.vagrant/machines/default/talos/id
+if PATH="$work:$PATH" vagrant provision >out 2>&1; then exit 1; fi
+grep -F "Ownership or definition mismatch" out
+cmp saved_marker .vagrant/machines/default/talos/action_provision
 if PATH="$work:$PATH" vagrant upload plugin.gem /tmp/test.tar >out 2>&1; then exit 1; fi
 grep -F 'Ownership or definition mismatch' out
 if vagrant halt >out 2>&1; then exit 1; fi
@@ -74,7 +82,11 @@ grep -F 'Ownership or definition mismatch' out
 test "$(cat power)" = running
 cp saved_id .vagrant/machines/default/talos/id
 vagrant halt
+if vagrant provision >out 2>&1; then exit 1; fi
+grep -F "Start the VM first" out
+test "$(cat power)" = stopped
 vagrant up
+test ! -s calls
 vagrant halt
 if TEST_MODE=unexpected vagrant destroy -f >out 2>&1; then exit 1; fi
 test -f vm.yaml

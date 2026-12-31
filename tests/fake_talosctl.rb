@@ -25,8 +25,10 @@ when %w[get virtualmachinestatuses -o yaml]
   puts "metadata: {id: demo}\nspec: {powerState: #{power}, stage: ready}" if vm && mode != "missing"
   abort "private diagnostic" if mode == "failure"
   puts "metadata: {id: demo}\nspec: {powerState: running, stage: ready}" if mode == "running"
-when %w[get machineconfig persistent -o yaml]
-  puts YAML.dump("spec" => "kind: MachineConfig\nprivate: hidden\n" + vm.to_s)
+when %w[get machineconfig -o yaml]
+  raw = "kind: MachineConfig\nprivate: hidden\n" + vm.to_s
+  puts YAML.dump("metadata" => { "id" => "v1alpha1", "version" => vm ? 2 : 1 }, "spec" => raw)
+  puts YAML.dump("metadata" => { "id" => "persistent" }, "spec" => raw) if vm
 when %w[read /proc/meminfo]
   puts "MemAvailable: 8000000 kB"
 when %w[read /sys/fs/cgroup/virtualmachines.partition/memory.max]
