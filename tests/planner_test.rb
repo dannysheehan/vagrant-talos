@@ -16,7 +16,7 @@ class PlannerTest < Minitest::Test
     @queries = {
       "hostname" => "worker-1",
       "virtualmachinestatuses" => "",
-      "machineconfig" => YAML.dump("spec" => "kind: MachineConfig\n"),
+      "machineconfig" => active_config("kind: MachineConfig\n"),
       "/proc/meminfo" => "MemAvailable: 5000000 kB",
       "/sys/fs/cgroup/virtualmachines.partition/memory.max" => "max",
       "storagepoolstatuses" => "spec: {phase: ready, targetPath: /data/guests}",
@@ -29,8 +29,25 @@ class PlannerTest < Minitest::Test
     @driver.define_singleton_method(:preview) { |_| raise "unexpected preview" }
   end
 
+  def active_config(raw, version = 1)
+    YAML.dump("metadata" => { "id" => "v1alpha1", "version" => version }, "spec" => raw)
+  end
+
+  def test_state_boot_and_matching_persistent_config
+    raw = "kind: MachineConfig\n"
+    assert_empty @planner.guests
+    saved = YAML.dump("metadata" => { "id" => "persistent" }, "spec" => raw)
+    @queries["machineconfig"] = saved + active_config(raw, 2)
+    assert_empty @planner.guests
+    ["", saved, active_config(raw, 2), saved + saved, active_config(raw) + active_config(raw),
+     saved + active_config("kind: Other\n"), "spec: unknown", active_config("", 1)].each do |bad|
+      @queries["machineconfig"] = bad
+      assert_raises(Error) { @planner.guests }
+    end
+  end
+
   def test_identical_definition_and_drift
-    @queries["machineconfig"] = YAML.dump("spec" => YAML.dump(@planner.definition))
+    @queries["machineconfig"] = active_config(YAML.dump(@planner.definition))
     @queries["virtualmachinestatuses"] = "metadata: {id: demo}\nspec: {powerState: stopped, stage: ready}"
     assert_equal :unchanged, @planner.plan
     @settings[:cpu] = 2
@@ -44,7 +61,7 @@ class PlannerTest < Minitest::Test
   end
 
   def test_reload_checks_fixed_limits_before_shutdown_and_headroom_on_start
-    @queries["machineconfig"] = YAML.dump("spec" => YAML.dump(@planner.definition))
+    @queries["machineconfig"] = active_config(YAML.dump(@planner.definition))
     @queries["virtualmachinestatuses"] = "metadata: {id: demo}\nspec: {powerState: running, stage: ready}"
     @queries["/proc/meminfo"] = "MemAvailable: 400000 kB"
     assert_match(/Root disk missing/, assert_raises(Error) { @planner.plan(reload: true) }.message)
@@ -58,13 +75,13 @@ class PlannerTest < Minitest::Test
   end
 
   def test_pending_status
-    @queries["machineconfig"] = YAML.dump("spec" => YAML.dump(@planner.definition))
+    @queries["machineconfig"] = active_config(YAML.dump(@planner.definition))
     assert_raises(Error) { @planner.plan }
   end
 
   def test_all_configured_guests_consume_budget
     other = @planner.definition.merge("name" => "other", "powerState" => "stopped")
-    @queries["machineconfig"] = YAML.dump("spec" => YAML.dump(other))
+    @queries["machineconfig"] = active_config(YAML.dump(other))
     %i[cpu_budget memory_budget_gib disk_budget_gib].each do |key|
       @settings[key] -= 1
       assert_raises(Error) { @planner.plan }
@@ -91,7 +108,7 @@ class PlannerTest < Minitest::Test
     @settings.delete(:memory_gib)
     assert_equal "768MiB", @planner.definition.dig("memory", "size")
     other = @planner.definition.merge("name" => "other")
-    @queries["machineconfig"] = YAML.dump("spec" => YAML.dump(other))
+    @queries["machineconfig"] = active_config(YAML.dump(other))
     @settings[:memory_mib] = 1024
     assert_equal "1GiB", @planner.memory_size
     @settings[:memory_budget_gib] = 1
@@ -154,7 +171,7 @@ class PlannerTest < Minitest::Test
     @settings.delete(:memory_gib)
     @settings.merge!(memory_mib: 768, memory_budget_gib: 4, cpu_budget: 4, disk_budget_gib: 32)
     other = @planner.definition.merge("name" => "other", "memory" => { "size" => "3GiB" })
-    @queries["machineconfig"] = YAML.dump("spec" => YAML.dump_stream(other, @planner.definition))
+    @queries["machineconfig"] = active_config(YAML.dump_stream(other, @planner.definition))
     @queries["virtualmachinestatuses"] = "metadata: {id: demo}\nspec: {powerState: stopped, stage: ready}"
     @queries[group + "max"] = (5120 * mib).to_s
     @queries[group + "current"] = (4375 * mib).to_s

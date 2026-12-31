@@ -24,8 +24,7 @@ module VagrantTalos
     end
 
     def guests
-      raw = spec("machineconfig", "persistent")
-      raise Error, "Missing persistent configuration." unless raw.is_a?(String) && !raw.strip.empty?
+      raw = machine_configuration
 
       docs = Driver.documents(raw)
       raise Error, "Empty machine configuration." if docs.empty?
@@ -108,6 +107,30 @@ module VagrantTalos
     end
 
     private
+
+    # Talos 1.15 skips publishing "persistent" when booting solely from
+    # STATE. Only accept the original active revision in that case. A
+    # subsequent try-mode change can also leave active as the only record.
+    def machine_configuration
+      records = Driver.documents(@driver.read("get", "machineconfig", "-o", "yaml"))
+      ids = records.map { |r| r.dig("metadata", "id") }
+      unless ids == ["v1alpha1"] || ids.sort == %w[persistent v1alpha1]
+        raise Error, "Unexpected machine configuration resources."
+      end
+
+      active = records.fetch(ids.index("v1alpha1"))
+      raw = active["spec"]
+      raise Error, "Missing active configuration." unless raw.is_a?(String) && !raw.strip.empty?
+
+      if records.size == 1
+        raise Error, "Cannot verify saved configuration after a runtime change." unless active.dig("metadata", "version") == 1
+      elsif records.fetch(ids.index("persistent"))["spec"] != raw
+        raise Error, "Active and saved configurations differ. Resolve pending Talos changes first."
+      end
+      raw
+    rescue TypeError, ArgumentError
+      raise Error, "Invalid machine configuration metadata."
+    end
 
     def identifier(key)
       value = @p[key]
