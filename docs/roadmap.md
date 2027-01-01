@@ -79,7 +79,7 @@ home while both guests were running. Both release checksums matched.
   Removed the retained test disks separately and verified both workers'
   original configurations and unchanged VM out-of-memory kill counts.
 
-Cross-host validation remains partial. With one target per invocation, a
+Cross-host validation was partial during this upgrade test. With one target per invocation, a
 wrong-host preview failed safely. The second worker rejected creation
 because its VM memory group lacked immediately available headroom.
 No simultaneous two-worker upgrade was exercised.
@@ -96,3 +96,23 @@ Both original host configurations were restored and the test disk removed.
 The second worker still lacked VM memory headroom. The packaged smoke test
 covers simultaneous guests on two simulated workers, including identical
 guest names, target mismatch rejection and independent power and removal.
+
+## Two-worker startup with extended cache credit
+
+A Linux controller running Vagrant 2.4.9 used one Vagrantfile to start
+two disposable Ubuntu 24.04 guests serially on separate Talos workers.
+Each guest had one vCPU, 704 MiB RAM and an 8 GiB disk. Each worker
+retained its 5 GiB VM limit. The second worker already hosted two guests
+with 3 GiB configured RAM. The default preview rejected a third guest
+with about 1 MiB free. Only this guest opted into extended cache credit.
+
+Both guests ran concurrently. SSH, shell provisioning, repeat plans,
+named file provisioning and rsync passed on both hosts. The second
+worker reclaimed about 693 MiB of inactive file cache during startup.
+Its memory limit event count increased and pressure totals rose by about
+19 ms. Neither VM group recorded an OOM kill. This was a short functional
+test with idle workloads. A busy guest can have different reclaim costs.
+
+Removing the second guest left the first guest's boot ID unchanged.
+Both original host configuration hashes matched after retirement.
+Both disposable disks were removed and the original guests stayed ready.

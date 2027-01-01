@@ -196,6 +196,77 @@ class PlannerTest < Minitest::Test
     assert_raises(Error) { @planner.plan(start: true) }
   end
 
+  def quiet_group
+    @settings.delete(:memory_gib)
+    @settings.merge!(memory_mib: 704, cpu_budget: 4, memory_budget_gib: 4, allow_extended_cache_credit: true)
+    other = @planner.definition.merge("name" => "other", "memory" => { "size" => "3GiB" })
+    @queries["machineconfig"] = active_config(YAML.dump(other))
+    @driver.singleton_class.remove_method(:preview)
+    @driver.define_singleton_method(:preview) { |_| nil }
+    @planner.define_singleton_method(:sleep) { |_| nil }
+    group = "/sys/fs/cgroup/virtualmachines.partition/memory."
+    @queries[group + "max"] = "5368709120"
+    @queries[group + "current"] = "5366804480"
+    @queries[group + "high"] = "max"
+    @queries[group + "stat"] = "file 2462117888\ninactive_file 2460487680\nfile_mapped 26906624\n" \
+                               "file_dirty 0\nfile_writeback 0\nshmem 90112\nunevictable 0"
+    @queries[group + "events"] = "high 0\nmax 275\noom 0\noom_kill 0"
+    @queries[group + "pressure"] = %w[some full].map { |k| "#{k} avg10=0.00 avg60=0.00 avg300=0.00 total=4558" }.join("\n")
+    group
+  end
+
+  def test_cache_extension_requires_explicit_boolean_and_fixed_budget
+    quiet_group
+    [nil, false, "true"].each do |flag|
+      @settings[:allow_extended_cache_credit] = flag
+      assert_raises(Error) { @planner.plan }
+    end
+    @settings[:allow_extended_cache_credit] = true
+    assert_equal :create, @planner.plan
+    @settings[:memory_budget_gib] = 3
+    assert_raises(Error) { @planner.plan }
+  end
+
+  def test_extended_credit_bounds_and_exclusions
+    group = quiet_group
+    @queries[group + "current"] = @queries[group + "max"]
+    @settings[:memory_mib] = 768
+    assert_equal :create, @planner.plan
+    @settings[:memory_mib] = 769
+    assert_raises(Error) { @planner.plan }
+    @settings[:memory_mib] = 704
+    @queries[group + "stat"] = @queries[group + "stat"].sub("file_dirty 0", "file_dirty 200000000")
+    assert_raises(Error) { @planner.plan }
+  end
+
+  def test_extended_credit_rejects_pressure_oom_and_incomplete_data
+    group = quiet_group
+    { "pressure" => ["", "full avg10=0.00 avg60=0.00 avg300=0.00 total=42",
+                     @queries[group + "pressure"].sub("avg60=0.00", "avg60=0.01")],
+      "high" => ["4000000000"], "events" => ["high 0", "high 0\nmax 1\noom 1\noom_kill 0"],
+      "stat" => ["file 123", "file 0\nfile 1"] }.each do |key, values|
+      original = @queries[group + key]
+      values.each do |value|
+        @queries[group + key] = value
+        assert_raises(Error) { @planner.plan }
+      end
+      @queries[group + key] = original
+    end
+  end
+
+  def test_extended_credit_checks_both_samples
+    group = quiet_group
+    { "pressure" => ["total=4558", "total=4559"], "events" => ["max 275", "max 276"],
+      "stat" => ["file_dirty 0", "file_dirty 200000000"], "current" => ["5366804480", "5368709121"],
+      "max" => ["5368709120", "5368709119"] }.each do |key, (from, to)|
+      value = @queries[group + key] = @queries[group + key].dup
+      @planner.singleton_class.remove_method(:sleep)
+      @planner.define_singleton_method(:sleep) { |_| value.sub!(from, to) }
+      assert_raises(Error) { @planner.plan }
+      value.sub!(to, from)
+    end
+  end
+
   def test_invalid_fields
     { name: "-flag", digest: "latest", disk_gib: 0, link: "bad\nlink", user_data: "" }.each do |key, value|
       invalid = VagrantTalos::Planner.new(@driver, @settings.merge(key => value))

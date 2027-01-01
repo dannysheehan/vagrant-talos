@@ -6,7 +6,7 @@ require_relative "driver"
 module VagrantTalos
   class Planner
     FIELDS = %i[node hostname name pool mount library image digest link cpu memory_gib memory_mib disk_gib
-                cpu_budget memory_budget_gib disk_budget_gib user_data ssh_key ssh_user ssh_cidr].freeze
+                cpu_budget memory_budget_gib disk_budget_gib allow_extended_cache_credit user_data ssh_key ssh_user ssh_cidr].freeze
     Error = Driver::Error
 
     def initialize(driver, settings, owner = nil)
@@ -190,20 +190,78 @@ module VagrantTalos
       credit = free >= 256 * mib ? cache_allowance(group, used) : 0
       return if free + credit >= needed
 
+      if @p[:allow_extended_cache_credit] == true && free >= 0 && (ram + 768) * mib <= ceiling
+        return if extended_cache_fits?(group, ceiling, used, needed)
+      end
+
       raise Error, "Insufficient VM cgroup headroom. Free #{free / mib} MiB, cache credit #{credit / mib} MiB, " \
                    "need #{needed / mib} MiB including overhead (minimum 256 MiB free)."
     end
 
-    def cache_allowance(group, used)
-      stats = @driver.read("read", group + "stat").lines.to_h do |line|
-        key, value = line.split
-        raise Error, "Invalid cgroup statistic." unless value&.match?(/\A\d+\z/)
+    def counters(path)
+      @driver.read("read", path).lines.each_with_object({}) do |line, result|
+        key, value, extra = line.split
+        if extra || !value&.match?(/\A\d+\z/) || result.key?(key)
+          raise Error, "Invalid cgroup statistic."
+        end
 
-        [key, value.to_i]
+        result[key] = value.to_i
       end
+    end
+
+    def clean_cache(group, used)
+      stats = counters(group + "stat")
       inactive = [stats.fetch("inactive_file"), stats.fetch("file"), used].min
       excluded = %w[file_dirty file_writeback file_mapped shmem unevictable].sum { |k| stats.fetch(k) }
-      ((inactive - excluded) / 2).clamp(0, 1024**3)
+      [inactive - excluded, 0].max
+    end
+
+    def cache_allowance(group, used)
+      [clean_cache(group, used) / 2, 1024**3].min
+    end
+
+    # Estimate only. Never trigger reclaim or change host limits.
+    def extended_cache_fits?(group, ceiling, used, needed)
+      mib = 1024**2
+      reserve = 256 * mib
+      cap = 1536 * mib
+      return false if ceiling - used + cap < needed + reserve
+
+      before = pressure_snapshot(group, ceiling)
+      cache = clean_cache(group, used)
+      sleep 1
+      current = Integer(@driver.read("read", group + "current"), 10)
+      return false unless current.between?(0, ceiling)
+
+      cache = [cache, clean_cache(group, current)].min
+      unless pressure_snapshot(group, ceiling) == before
+        raise Error, "VM memory events or pressure changed during sampling. Retry when idle."
+      end
+
+      free = ceiling - [used, current].max
+      free + [cache * 2 / 3, cap].min >= needed + reserve
+    end
+
+    def pressure_snapshot(group, ceiling)
+      limit = @driver.read("read", group + "max").strip
+      high = @driver.read("read", group + "high").strip
+      unless limit == ceiling.to_s && (high == "max" || Integer(high, 10) >= ceiling)
+        raise Error, "VM memory limit changed or a lower throttle threshold is configured."
+      end
+
+      events = counters(group + "events")
+      if events.fetch("oom").positive? || events.fetch("oom_kill").positive?
+        raise Error, "VM cgroup has recorded an OOM. Inspect before using extra cache credit."
+      end
+
+      totals = {}
+      @driver.read("read", group + "pressure").each_line do |line|
+        match = line.chomp.match(/\A(some|full) avg10=0\.00 avg60=0\.00 avg300=0\.00 total=(\d+)\z/)
+        raise Error, "VM memory pressure is elevated or unavailable." unless match && !totals.key?(match[1])
+
+        totals[match[1]] = match[2]
+      end
+      [events.fetch("max"), events.fetch("high"), totals.fetch("some"), totals.fetch("full")]
     end
 
     def storage(creating: true)
