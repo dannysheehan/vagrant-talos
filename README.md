@@ -29,6 +29,54 @@ vagrant talos-list
 Supply one IPv4 address or DNS name and absolute controller paths.
 The [inventory command](examples/README.md) needs VM status read access.
 
+## Select a Talos node per machine
+
+This feature requires a development build. The published pre.3 gem
+uses one `TALOS_NODE` for the whole command.
+
+Keep the shared settings from [the example](examples/Vagrantfile).
+Add this block inside `Vagrant.configure`, after the common provider block.
+Adjust the addresses, hostnames, budgets, network and storage for your hosts.
+
+```ruby
+{
+  "web" => ["192.0.2.10", "worker-1"],
+  "db"  => ["192.0.2.11", "worker-2"]
+}.each do |name, (address, hostname)|
+  config.vm.define name do |guest|
+    guest.vm.provider :talos do |t|
+      t.node = address
+      t.hostname = hostname
+      t.name = name
+    end
+  end
+end
+```
+
+`node` selects one Talos IPv4 address or DNS name. `hostname` checks the
+identity reported by that host. Omit `node` to inherit `TALOS_NODE`.
+Explicit empty values fail validation. All machines share `TALOSCONFIG`
+and `TALOSCTL`. Standalone `vagrant talos-list` still uses `TALOS_NODE`.
+
+For an existing VM, use exactly the previous `TALOS_NODE` string when
+setting `node`. The address is part of the cloud-init instance ID.
+Switching from an IP address to a DNS alias changes that ID. Editing
+`node` does not migrate a guest.
+
+```zsh
+vagrant validate
+vagrant status
+vagrant talos-plan web
+vagrant talos-plan db
+vagrant up --no-parallel
+vagrant ssh web
+```
+
+Preview each machine before starting either one. Use unique guest names
+on each host. Serial startup lets later capacity checks see earlier
+allocations. If one machine fails, earlier actions can remain in effect.
+Check status before retrying the affected machine by name.
+
 ## Upgrade a local gem
 
 Keep the original `VAGRANT_HOME`, project directory, `.vagrant` state,
@@ -75,13 +123,6 @@ temporary host changes if the check fails.
 A matching definition and status return `unchanged`. Drift, an orphaned
 status, a retained disk for that name or a failed query stops the plan.
 Use `vagrant talos-plan NAME` to select one Vagrant machine in a multi-VM file.
-Give each machine a distinct Talos guest name. Use `vagrant up --no-parallel`
-for serial starts on one host so each preview sees the previous allocation.
-`TALOS_NODE` selects one host per invocation. For machines on different
-hosts, set the matching target and name one machine per command. A command
-that evaluates all machines can fail the hostname check or finish some
-actions before it reaches the mismatch. See the [test scope](docs/roadmap.md#multi-machine-upgrade).
-
 For a new guest, the planner counts all configured VMs, including stopped
 guests. CPU and RAM limits apply per host. The disk limit applies to the
 selected pool. Choose budgets that leave space for the host and other workloads.

@@ -74,6 +74,15 @@ class PlannerTest < Minitest::Test
     assert_match(/Insufficient host RAM/, assert_raises(Error) { @planner.plan(start: true) }.message)
   end
 
+  def test_identity_uses_the_selected_node_and_preserves_existing_ids
+    owner = "1" * 32
+    original = ["worker-1", "worker-1", "demo", owner].join("\0")
+    plan = VagrantTalos::Planner.new(@driver, @settings, owner)
+    assert_equal "vagrant-#{Digest::SHA256.hexdigest(original)}", plan.instance_id
+    other = VagrantTalos::Driver.new("/bin/test", "/example", "192.0.2.11")
+    refute_equal plan.instance_id, VagrantTalos::Planner.new(other, @settings, owner).instance_id
+  end
+
   def test_pending_status
     @queries["machineconfig"] = active_config(YAML.dump(@planner.definition))
     assert_raises(Error) { @planner.plan }

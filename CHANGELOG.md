@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Select a Talos host per machine with `node`. Existing projects can keep using `TALOS_NODE`.
+
 ## 0.1.0.pre.3
 
 - Add file provisioners and explicit one-way rsync folders over pinned SSH. Refresh folders with `vagrant talos-rsync`.

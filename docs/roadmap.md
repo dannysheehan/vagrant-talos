@@ -83,3 +83,16 @@ Cross-host validation remains partial. With one target per invocation, a
 wrong-host preview failed safely. The second worker rejected creation
 because its VM memory group lacked immediately available headroom.
 No simultaneous two-worker upgrade was exercised.
+
+## Per-machine node selection
+
+The development gem passed validation and status across two live workers
+with `TALOS_NODE` unset. A disposable Ubuntu guest on the first worker
+passed creation, shell provisioning, SSH, graceful shutdown and removal.
+A conflicting environment address did not override the configured node.
+Switching to the identical address via the environment preserved the plan.
+Both original host configurations were restored and the test disk removed.
+
+The second worker still lacked VM memory headroom. The packaged smoke test
+covers simultaneous guests on two simulated workers, including identical
+guest names, target mismatch rejection and independent power and removal.
