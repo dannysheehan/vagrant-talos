@@ -131,12 +131,37 @@ whole GiB disk allocations and a local mounted pool.
 It checks available RAM and VM cgroup headroom with a 512 MiB allowance,
 free space for the disk plus 1 GiB, and the image filename and digest.
 For a finite VM cgroup limit, the configured RAM of all guests plus
-512 MiB must fit under the limit. At least 256 MiB must be immediately
+512 MiB must fit under the limit. By default at least 256 MiB must be immediately
 free. When checking the requested guest plus 512 MiB, the planner also
 credits up to half the estimated clean inactive file cache, capped at 1 GiB.
 It discounts dirty, writeback, mapped, shared and unevictable pages.
 Reclaim is an estimate, so keep conservative host budgets.
 The example uses UEFI, one root disk, macvtap and public-key login as the image default user.
+
+### Optional extra credit for inactive file cache
+
+The development build supports `t.allow_extended_cache_credit = true`
+inside a machine's Talos provider block. Leave this unset for the usual
+preflight. Consider it for a quiet lab worker whose VM group is near
+its limit because of inactive disk cache. Preview one machine at a time.
+
+If the normal dynamic check fails, this option can count up to two
+thirds of the estimated clean inactive file cache, capped at 1,536 MiB.
+It uses the lower free space and lower cache estimate across two samples
+at least a second apart. Both the configured RAM budget under the cgroup
+limit and estimated available capacity must leave 768 MiB for overhead
+and reserve. Operator CPU, RAM and disk budgets still apply.
+
+This fallback requires a stable finite limit, no lower memory throttle,
+no recorded VM cgroup OOM events, zero reported memory pressure averages
+and unchanged pressure totals and high/max event counts. Missing readings
+block the fallback. Inspect the worker before retrying. A successful
+preview cannot guarantee reclaim or reserve capacity against other writers.
+The plugin never drops caches or changes memory limits. Check
+[Linux cgroup memory controls](https://docs.kernel.org/admin-guide/cgroup-v2.html#memory)
+and monitor existing guests during startup.
+
+### Preview safety
 
 Planning reads privileged machine configuration and sends a Talos
 `--dry-run` patch. The module checks that the diff adds exactly the requested
