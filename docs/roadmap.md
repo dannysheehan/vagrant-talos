@@ -62,3 +62,24 @@ one guest image.
 Other network topologies and controller platforms still need validation.
 The packaged smoke test exercises these actions against a simulated host.
 No Kubernetes controller or Corral service is required by this design.
+
+## Multi-machine upgrade
+
+On Linux with Vagrant 2.4.9, two Ubuntu 24.04 guests shared a Vagrantfile
+and a Talos worker. Each had one vCPU, 704 MiB RAM and an 8 GiB disk.
+Installed the published pre.3 gem over pre.2 in the same isolated Vagrant
+home while both guests were running. Both release checksums matched.
+
+- Both plans stayed unchanged. Local ownership IDs, pinned SSH entries,
+  provisioning markers, guest machine IDs, boot IDs and test files matched.
+- A serial repeat start skipped completed shell steps. Named file provisioning
+  and rsync delivered the correct files to each guest. The second guest
+  remained untouched during the first transfer.
+- Removing the second guest left the first accessible with the same boot ID.
+  Removed the retained test disks separately and verified both workers'
+  original configurations and unchanged VM out-of-memory kill counts.
+
+Cross-host validation remains partial. With one target per invocation, a
+wrong-host preview failed safely. The second worker rejected creation
+because its VM memory group lacked immediately available headroom.
+No simultaneous two-worker upgrade was exercised.

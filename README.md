@@ -29,6 +29,24 @@ vagrant talos-list
 Supply one IPv4 address or DNS name and absolute controller paths.
 The [inventory command](examples/README.md) needs VM status read access.
 
+## Upgrade a local gem
+
+Keep the original `VAGRANT_HOME`, project directory, `.vagrant` state,
+guest SSH key and `TALOS_NODE`. Download the new gem and its matching
+`SHA256SUMS` into an empty directory. Check the release notes for
+provisioners or folders that can start running after the upgrade.
+For the tested pre.2 to pre.3 upgrade, run the following there.
+
+```zsh
+sha256sum --check SHA256SUMS &&
+  vagrant plugin install ./vagrant-talos-0.1.0.pre.3.gem --plugin-clean-sources
+vagrant plugin list
+```
+
+Back in the project, check `vagrant status NAME`, `vagrant talos-plan NAME`
+and `vagrant ssh NAME -c hostname` for each running machine. Expect an
+unchanged plan. Stop on unexpected changes or a host-key mismatch.
+
 ## Preview a guest
 
 Copy the [example Vagrantfile](examples/Vagrantfile) to a private directory.
@@ -57,6 +75,12 @@ temporary host changes if the check fails.
 A matching definition and status return `unchanged`. Drift, an orphaned
 status, a retained disk for that name or a failed query stops the plan.
 Use `vagrant talos-plan NAME` to select one Vagrant machine in a multi-VM file.
+Give each machine a distinct Talos guest name. Use `vagrant up --no-parallel`
+for serial starts on one host so each preview sees the previous allocation.
+`TALOS_NODE` selects one host per invocation. For machines on different
+hosts, set the matching target and name one machine per command. A command
+that evaluates all machines can fail the hostname check or finish some
+actions before it reaches the mismatch. See the [test scope](docs/roadmap.md#multi-machine-upgrade).
 
 For a new guest, the planner counts all configured VMs, including stopped
 guests. CPU and RAM limits apply per host. The disk limit applies to the
