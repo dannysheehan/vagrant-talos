@@ -41,7 +41,7 @@ module VagrantTalos
     end
 
     def action(name)
-      return unless %i[up halt reload provision destroy ssh ssh_run talos_upload].include?(name)
+      return unless %i[up halt reload provision destroy ssh ssh_run talos_upload talos_rsync].include?(name)
 
       lambda do |env|
         @driver = Driver.from_env
@@ -51,6 +51,11 @@ module VagrantTalos
         case name
         when :up, :reload, :provision
           lifecycle(name, env)
+        when :talos_rsync
+          folders = Transfer.folders(@machine)
+          raise Error, "No enabled rsync folders." if folders.empty?
+
+          sync_folders(folders)
         when :halt then halt
         when :destroy then destroy(env)
         when :ssh, :ssh_run, :talos_upload
@@ -77,11 +82,16 @@ module VagrantTalos
       { username: @settings[:ssh_user] } if @provisioning
     end
 
-    def with_shell(config)
+    def verified_session
       require_running!
       session = Session.new(@machine, @driver, @plan.instance_id)
       session.wait_for_guest
       require_running!
+      session
+    end
+
+    def with_shell(config)
+      session = verified_session
       session.with_script do |path|
         config.upload_path = path
         @provisioning = true
@@ -98,7 +108,16 @@ module VagrantTalos
       raise Error, "Start the VM first." unless owned! == "running"
     end
 
+    def sync_folders(folders)
+      return if folders.empty?
+
+      session = verified_session
+      folders.each { |folder| folder.run(session) }
+      @machine.ui.info("Synced #{folders.length} rsync folder(s).")
+    end
+
     def lifecycle(name, env)
+      folders = name == :provision ? [] : Transfer.folders(@machine)
       boot = lambda do |_env|
         case name
         when :provision then require_running!
@@ -108,6 +127,7 @@ module VagrantTalos
           halt
           up
         end
+        sync_folders(folders)
       end
       return boot.call(env) if @machine.config.vm.provisioners.empty? || env[:provision_enabled] == false
 

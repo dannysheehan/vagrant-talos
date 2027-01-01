@@ -23,6 +23,11 @@ module VagrantTalos
       Config
     end
 
+    command("talos-rsync") do
+      require_relative "vagrant_talos/rsync"
+      Rsync
+    end
+
     command("talos-plan") do
       require_relative "vagrant_talos/plan"
       Plan

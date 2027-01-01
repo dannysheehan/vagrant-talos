@@ -99,7 +99,7 @@ module VagrantTalos
 
     def upload(from, to, batch: false)
       source = File.expand_path(from)
-      unless File.file?(source) && to.to_s.match?(%r{\A/?[\w.-]+(?:/[\w.-]+)*\z}) &&
+      unless File.file?(source) && to.to_s.match?(%r{\A/?[\w.-]+(?:/[\w.-]+)*/?\z}) &&
              !to.split("/").any? { |part| %w[. ..].include?(part) }
         raise Error, "Upload requires one file and a simple guest file path."
       end
@@ -108,6 +108,16 @@ module VagrantTalos
       args.unshift("-B") if batch
       ok = system("scp", "-s", *args, "--", source, "#{target}:#{to}")
       raise Error, "SFTP upload failed." unless ok
+    end
+
+    def sync(source, destination, exclusions)
+      args, target = connection
+      # rsync parses -e itself. Quote every argument, doubling embedded single quotes.
+      transport = ["ssh", "-o", "BatchMode=yes", *args].map { |arg| "'#{arg.gsub("'") { "''" }}'" }.join(" ")
+      filters = [".git", ".vagrant", *exclusions].map { |pattern| "--exclude=#{pattern}" }
+      ok = system("rsync", "-rt", "--no-links", *filters, "-e", transport, "--",
+                  "#{source}/", "#{target}:#{destination.delete_suffix('/')}/")
+      raise Error, "Rsync failed. Check rsync on both hosts and guest write permissions." unless ok
     end
 
     def connection

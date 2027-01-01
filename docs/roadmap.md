@@ -51,6 +51,14 @@ boot ID and repeated only the selected script. After halt and destroy,
 the host configuration matched its original contents. The disposable disk
 was removed separately. The 16-guest matrix did not exercise this feature.
 
+A disposable Ubuntu 24.04 guest with 1 GiB RAM passed the packaged file
+and folder tests on Linux. A shell step verified the single file, nested
+directory and exclusions after first boot. Manual sync and reload with
+`--no-provision` refreshed the source tree and preserved a guest-only
+file. Named file reprovisioning left the directory copy unchanged.
+The VM and its test disk were removed separately. These checks cover
+one guest image.
+
 Other network topologies and controller platforms still need validation.
 The packaged smoke test exercises these actions against a simulated host.
 No Kubernetes controller or Corral service is required by this design.

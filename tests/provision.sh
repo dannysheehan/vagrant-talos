@@ -30,6 +30,7 @@ cat >scp <<'FAKE'
 #!/bin/sh
 set -eu
 case "$*" in
+  *-B*StrictHostKeyChecking=yes*talos_known_hosts*ubuntu@192.0.2.20:/tmp/config.txt) echo file >>calls; exit 0 ;;
   *-B*StrictHostKeyChecking=yes*talos_known_hosts*ubuntu@192.0.2.20:/tmp/vagrant-talos-*/script) echo upload >>calls; exit "${UPLOAD_EXIT:-0}" ;;
   *) exit 5 ;;
 esac
@@ -81,3 +82,37 @@ if BAD_PATH=yes vagrant reload --provision >out 2>&1; then exit 1; fi
 grep -F 'without upload_path' out
 test ! -s calls
 test "$(cat power)" = running
+cp Vagrantfile before-transfers
+mkdir files
+echo example >files/config.txt
+cat >rsync <<'FAKE'
+#!/bin/sh
+set -eu
+case "$*" in
+  *--delete*) exit 9 ;;
+  *--exclude=.git*--exclude=.vagrant*--exclude=private*BatchMode=yes*StrictHostKeyChecking=yes*talos_known_hosts*ubuntu@192.0.2.20:/tmp/share/) echo sync >>calls ;;
+  *BatchMode=yes*StrictHostKeyChecking=yes*talos_known_hosts*ubuntu@192.0.2.20:/tmp/config/) echo directory >>calls ;;
+  *) exit 6 ;;
+esac
+exit "$RSYNC_EXIT_STATUS"
+FAKE
+chmod 700 rsync
+export RSYNC_EXIT_STATUS=0
+cat >>Vagrantfile <<'RUBY'
+
+Vagrant.configure("2") do |config|
+  config.vm.synced_folder "files", "/tmp/share", type: "rsync", rsync__exclude: ["private"]
+  config.vm.provision "single", type: "file", source: "files/config.txt", destination: "/tmp/config.txt"
+  config.vm.provision "tree", type: "file", source: "files", destination: "/tmp/config"
+end
+RUBY
+vagrant up --no-provision
+vagrant talos-rsync
+vagrant provision --provision-with single
+vagrant provision --provision-with tree
+printf '%s\n' sync sync file directory >expected
+cmp expected calls
+if RSYNC_EXIT_STATUS=23 vagrant talos-rsync >out 2>&1; then exit 1; fi
+grep -F 'Rsync failed' out
+mv before-transfers Vagrantfile
+: >calls
