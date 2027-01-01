@@ -9,17 +9,20 @@ module VagrantTalos
   class Driver
     class Error < StandardError; end
 
-    def self.from_env
-      new(ENV["TALOSCTL"], ENV["TALOSCONFIG"], ENV["TALOS_NODE"])
+    attr_reader :node
+
+    def self.from_env(node:)
+      new(ENV["TALOSCTL"], ENV["TALOSCONFIG"], node)
     end
 
     def initialize(binary, config, node)
       unless [binary, config].all? { |arg| arg.is_a?(String) && arg.start_with?("/") } &&
              node.is_a?(String) && node.match?(/\A[a-zA-Z0-9][a-zA-Z0-9.-]*\z/)
-        raise Error, "Set absolute TALOSCTL and TALOSCONFIG paths and one TALOS_NODE hostname or IPv4 address."
+        raise Error, "Set absolute TALOSCTL and TALOSCONFIG paths and one hostname or IPv4 address via node or TALOS_NODE."
       end
 
-      @command = [binary, "--talosconfig", config, "--nodes", node]
+      @node = node.dup.freeze
+      @command = [binary, "--talosconfig", config, "--nodes", @node]
     end
 
     def inventory

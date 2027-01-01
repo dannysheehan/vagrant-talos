@@ -1,6 +1,7 @@
 Vagrant.configure("2") do |config|
   config.vm.communicator = :talos
   config.vm.provider :talos do |t|
+    # t.node = "192.0.2.10"  # Omit to use TALOS_NODE.
     t.hostname = "worker-1"
     t.name = "demo"
     t.cpu = 1

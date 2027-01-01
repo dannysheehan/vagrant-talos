@@ -3,7 +3,14 @@
 
 require "yaml"
 
-abort unless ARGV.shift(4) == ["--talosconfig", ENV.fetch("TALOSCONFIG"), "--nodes", "192.0.2.10"]
+abort unless ARGV.shift(3) == ["--talosconfig", ENV.fetch("TALOSCONFIG"), "--nodes"]
+node = ARGV.shift
+hostname = { "192.0.2.10" => "worker-1", "192.0.2.11" => "worker-2" }.fetch(node)
+if ENV["MULTI_HOST"]
+  Dir.chdir(File.join(ENV.fetch("MULTI_HOST"), hostname))
+else
+  abort unless hostname == "worker-1"
+end
 mode = ENV.fetch("TEST_MODE", "empty")
 require "base64"
 vm = File.read("vm.yaml") if File.exist?("vm.yaml")
@@ -20,7 +27,7 @@ when %w[logs --kind=vm demo]
   host = Base64.strict_encode64([11].pack("N") + "ssh-ed25519" + [32].pack("N") + ("x" * 32))
   puts "VT-SSH #{id} 192.0.2.20 #{host}\\x0d"
 when %w[get hostname -o jsonpath={.spec.hostname}]
-  puts mode == "wrong_host" ? "worker-2" : "worker-1"
+  puts mode == "wrong_host" ? "worker-2" : hostname
 when %w[get virtualmachinestatuses -o yaml]
   puts "metadata: {id: demo}\nspec: {powerState: #{power}, stage: ready}" if vm && mode != "missing"
   abort "private diagnostic" if mode == "failure"

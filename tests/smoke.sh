@@ -11,6 +11,8 @@ export GUEST_KEY="$work/test_key"
 ssh-keygen -q -t ed25519 -N '' -C test -f "$GUEST_KEY"
 cp tests/fake_talosctl.rb "$TALOSCTL"
 chmod 700 "$TALOSCTL"
+cp tests/multi_host.sh "$work/"
+cp examples/Vagrantfile "$work/base.rb"
 cp tests/provision.sh "$work/"
 cp examples/Vagrantfile "$work/"
 if [ "$#" -eq 1 ]; then
@@ -95,4 +97,5 @@ test ! -e vm.yaml
 test -f disk
 if vagrant up >out 2>&1; then exit 1; fi
 grep -F 'retained disk' out
+sh multi_host.sh "$PWD/base.rb"
 echo "Vagrant smoke checks passed."

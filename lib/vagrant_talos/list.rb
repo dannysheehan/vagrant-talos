@@ -14,7 +14,7 @@ module VagrantTalos
         return @argv == ["--help"] ? 0 : 1
       end
 
-      driver = Driver.new(ENV.fetch("TALOSCTL"), ENV.fetch("TALOSCONFIG"), ENV.fetch("TALOS_NODE"))
+      driver = Driver.from_env(node: ENV.fetch("TALOS_NODE"))
       guests = driver.inventory
       @env.ui.info("NAME  POWER  STAGE")
       guests.each { |row| @env.ui.info(row.join("  ")) }

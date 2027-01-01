@@ -5,7 +5,7 @@ require_relative "driver"
 
 module VagrantTalos
   class Planner
-    FIELDS = %i[hostname name pool mount library image digest link cpu memory_gib memory_mib disk_gib
+    FIELDS = %i[node hostname name pool mount library image digest link cpu memory_gib memory_mib disk_gib
                 cpu_budget memory_budget_gib disk_budget_gib user_data ssh_key ssh_user ssh_cidr].freeze
     Error = Driver::Error
 
@@ -64,7 +64,7 @@ module VagrantTalos
 
       raise Error, "Invalid Vagrant ownership ID." unless @owner.match?(/\A[0-9a-f]{32}\z/)
 
-      target = [ENV.fetch("TALOS_NODE"), @p[:hostname], @p[:name], @owner].join("\0")
+      target = [@driver.node, @p[:hostname], @p[:name], @owner].join("\0")
       "vagrant-#{Digest::SHA256.hexdigest(target)}"
     end
 

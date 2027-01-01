@@ -21,7 +21,8 @@ module VagrantTalos
     end
 
     def planner
-      Planner.new(Driver.from_env, @machine.provider_config.settings, @machine.id || "0" * 32)
+      settings = @machine.provider_config.settings
+      Planner.new(Driver.from_env(node: settings[:node]), settings, @machine.id || "0" * 32)
     end
 
     def state
@@ -44,8 +45,8 @@ module VagrantTalos
       return unless %i[up halt reload provision destroy ssh ssh_run talos_upload talos_rsync].include?(name)
 
       lambda do |env|
-        @driver = Driver.from_env
         @settings = @machine.provider_config.settings
+        @driver = Driver.from_env(node: @settings[:node])
         @name = @settings[:name]
         @plan = Planner.new(@driver, @settings, @machine.id)
         case name

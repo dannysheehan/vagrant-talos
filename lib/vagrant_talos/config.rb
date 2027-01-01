@@ -12,6 +12,8 @@ module VagrantTalos
     end
 
     def finalize!
+      # An explicitly empty target must fail validation instead of selecting another host.
+      @node = ENV["TALOS_NODE"] if @node == UNSET_VALUE
       Planner::FIELDS.each { |key| public_send("#{key}=", nil) if public_send(key) == UNSET_VALUE }
     end
 
