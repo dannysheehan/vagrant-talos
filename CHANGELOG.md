@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add file provisioners and explicit one-way rsync folders over pinned SSH. Refresh folders with `vagrant talos-rsync`.
+
 - Run Vagrant shell provisioners on owned Linux guests using the pinned SSH identity and private per-script uploads.
 - Accept the initial active Talos 1.15 configuration after a STATE boot. Reject conflicting records and unverified later revisions.
 

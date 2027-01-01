@@ -5,10 +5,10 @@ Create and manage native Talos Hypervisor VMs from a Vagrantfile.
 This community project is independent of HashiCorp and Sidero Labs.
 
 **Experimental.** The provider supports one VM per action, cloud-init,
-SSH, single-file upload, shell provisioning, graceful stop, reload and
+SSH, file and shell provisioning, one-way rsync folders, graceful stop, reload and
 removal of stopped VM definitions.
 No RubyGems release has been published. Test on a disposable host first.
-No synced folders, other provisioners, resize, forced power-off or disk deletion.
+Other provisioners, resize, forced power-off and disk deletion are unsupported.
 
 ## Build and try it
 
@@ -130,6 +130,47 @@ limit, mount and root disk. After shutdown it checks available memory and
 storage again. If the restart fails, inspect `vagrant status` and resolve the
 failure before retrying `vagrant up`. For automation, wait for SSH after both `up` and `reload`
 and check `cloud-init status --wait` before running guest tests.
+
+### File provisioning and rsync folders
+
+Keep `config.vm.communicator = :talos`. Put a file named `app.conf` in
+`config/` and create a separate `src/` directory beside the Vagrantfile.
+Add these lines inside `Vagrant.configure` for an Ubuntu guest.
+
+```ruby
+config.vm.synced_folder "src", "/home/ubuntu/src", type: "rsync",
+  rsync__exclude: [".env", "build/"]
+config.vm.provision "settings", type: "file",
+  source: "config/app.conf", destination: "/home/ubuntu/app.conf"
+config.vm.provision "configs", type: "file",
+  source: "config", destination: "/home/ubuntu/config"
+```
+
+```zsh
+vagrant up --provider=talos
+vagrant talos-rsync                         # Refresh all explicit folders
+vagrant provision --provision-with settings # Upload only app.conf
+```
+
+Vagrant selects file and shell steps in declaration order. A single file
+uses OpenSSH SFTP. Directory transfers require rsync on both machines
+before the transfer starts. Use a simple absolute guest path with an
+existing parent writable by the SSH user. For a directory provisioner,
+`config` to `/home/ubuntu/config` copies the contents there. A trailing
+slash on the destination copies the source directory under that path.
+Use `config/.` to copy only its contents in either case.
+
+Explicit rsync folders refresh from host to guest on every `up` and
+`reload`, before provisioners, even with `--no-provision`. They can
+overwrite matching files. Guest-only files remain. For manual refresh use
+`vagrant talos-rsync [machine]` to enforce ownership and pinned SSH checks.
+The stock `vagrant rsync` and `rsync-auto` commands are unsupported.
+
+The implicit `/vagrant` share stays disabled. Directory transfers skip
+symlinks, `.git` and `.vagrant`. Keep private keys and secrets outside
+source trees. Other hidden files are included by default. Only explicit
+rsync folders accept `rsync__exclude`. Custom rsync arguments, remote
+sudo, ownership changes and deletion are unsupported.
 
 ### Shell provisioning
 
