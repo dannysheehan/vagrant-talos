@@ -116,3 +116,49 @@ test with idle workloads. A busy guest can have different reclaim costs.
 Removing the second guest left the first guest's boot ID unchanged.
 Both original host configuration hashes matched after retirement.
 Both disposable disks were removed and the original guests stayed ready.
+
+## Live pre.3 to pre.4 upgrade
+
+A Linux x86-64 controller used Vagrant 2.4.9, talosctl 1.15.0 and the
+checksum-verified GitHub gems. Two disposable Ubuntu 24.04 guests shared
+one Vagrantfile on separate Talos workers. Each guest had one vCPU,
+704 MiB RAM and an 8 GiB local disk. Both passed default preflight.
+Extended cache credit was disabled throughout this test.
+
+1. With pre.3, select each worker with `TALOS_NODE` and start its named
+   guest. Verify a shell marker, uploaded file and rsync copy. Record
+   hashes of the local ID, pinned SSH entry, provisioning marker, host
+   configuration and guest identity including the boot ID.
+2. Install pre.4 into the same isolated Vagrant home with both guests
+   running. Keep the original project and keys. Each named plan returned
+   `unchanged`. SSH worked and all hashes matched.
+3. Move the exact same addresses to per-machine `node` settings and unset
+   `TALOS_NODE`. Both plans remained unchanged. Serial repeat `up` synced
+   files and skipped completed provisioners. All hashes still matched.
+4. A deliberately mismatched target failed the hostname check during
+   preview. Restore the correct setting before continuing.
+5. Reload just the first guest with `--no-provision`. Its boot ID changed,
+   its files and SSH pin survived, and its shell marker still had one
+   line. The second guest retained its original boot ID and files.
+6. Retire the guests separately. After the first removal the second
+   guest still matched its baseline. Both original host configuration
+   hashes matched after retirement. Removed the two retained test disks
+   separately. Neither worker recorded a VM cgroup OOM kill.
+
+## Beta scope
+
+Recommend a GitHub beta for Linux lab users on the tested versions above.
+Use local disks, trusted cloud-init images, serial changes and one writer
+per host. Keep disk retention on destroy and the current conservative
+memory policy. Treat extended cache credit as experimental.
+
+For the beta candidate, rerun the package checks and repeat the live
+upgrade from pre.4 before tagging. Check both a fresh install and an
+existing project against the exact candidate gem. Stop on an unexpected
+plan, changed SSH pin, lost ownership or unrequested guest restart.
+
+Before recommending wider use, exercise recovery after a lost apply
+response, sustained contention with extended cache credit, and a broader
+guest image matrix on the current code. The earlier 16-image run predates
+file provisioning and per-machine targets. Other controller operating
+systems and concurrent writers remain outside the tested scope.
