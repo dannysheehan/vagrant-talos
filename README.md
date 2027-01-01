@@ -5,7 +5,9 @@ Create and manage native Talos Hypervisor VMs from a Vagrantfile.
 This community project is independent of HashiCorp and Sidero Labs.
 
 **Beta for Linux lab use.** Tested with Vagrant 2.4.9, talosctl 1.15.0 and
-Ubuntu 24.04 cloud guests. Extended cache credit remains experimental.
+Ubuntu 24.04 cloud guests. The published beta also passed a
+[package and reboot test on 16 Linux images](docs/roadmap.md#beta1-guest-matrix).
+Extended cache credit remains experimental.
 The provider supports one VM per action, cloud-init,
 SSH, file and shell provisioning, one-way rsync folders, graceful stop, reload and
 removal of stopped VM definitions.
@@ -206,10 +208,36 @@ Keep the local `.vagrant` directory and the original settings. Ownership is
 checked against the complete machine definition, including the instance
 marker derived from the local ID, target address, hostname and VM name.
 The marker prevents accidental adoption. Anyone with administrative access
-to Talos can change the configuration. A failed creation may leave a local
-ID even if no VM was created. Inspect machine configuration, runtime status
-and storage before recovering local state. Never copy another guest's ID.
+to Talos can change the configuration. Never copy another guest's ID.
 Restore the original Vagrantfile if a drift check fails.
+
+### Recover after an interrupted create
+
+Vagrant saves the local ownership ID before submitting the change. Talos
+may have accepted it even if the command failed. Keep the ID, Vagrantfile
+and target unchanged. Stop other writers and run these read-only checks
+from the same project and Vagrant home (replace `demo` with the Vagrant
+machine name, or omit it for a single default machine).
+
+```zsh
+vagrant status demo
+vagrant talos-plan demo
+```
+
+- If the plan says `unchanged` and the VM is `running (ready)`, run
+  `vagrant up demo --provider=talos --no-provision`. This checks ownership
+  again without restarting the running VM. Enabled rsync folders still
+  sync. Check cloud-init and any partial provisioning before running
+  `vagrant provision demo`.
+- If status is pending or a query fails, wait or restore connectivity
+  and repeat both checks. A stopped VM will start on `up`, so confirm
+  that a start is intended first.
+- If the VM is missing, the definition differs, or the plan proposes a
+  new creation, stop. Verify the target, active and saved configurations,
+  runtime inventory and pool disks with the Talos administrator. A rejected
+  create can leave a local ID without a VM. The provider refuses to recreate
+  a tracked missing VM. Preserve the project for reconciliation and avoid
+  deleting local state or reusing a disk name to force a retry.
 
 ### Upload and reload
 

@@ -18,9 +18,11 @@ power = File.read("power") if vm
 case ARGV
 when %w[hv stop demo --graceful=true]
   abort unless power == "running"
+  File.open("writes", "a") { |f| f.puts "stop" }
   File.write("power", "stopped")
 when %w[hv start demo]
   abort unless power == "stopped"
+  File.open("writes", "a") { |f| f.puts "start" }
   File.write("power", "running")
 when %w[logs --kind=vm demo]
   id = YAML.safe_load(YAML.safe_load(vm).dig("guest", "cloudInit", "metaData"))["instance-id"]
@@ -62,6 +64,7 @@ else
   abort unless patch["kind"] == "VirtualMachineConfig" && patch["name"] == "demo"
   remove = patch["$patch"] == "delete"
   abort unless remove == !vm.nil?
+  File.open("writes", "a") { |f| f.puts "patch" } unless dry
   if dry
     puts "--- a", "+++ b"
     warn(remove ? "+private: hidden" : "-private: hidden") if mode == "unexpected"
@@ -70,9 +73,11 @@ else
     abort unless power == "stopped"
     File.unlink("vm.yaml")
   else
+    abort "private diagnostic" if mode == "reject_create"
     abort if File.exist?("disk")
     File.write("vm.yaml", data)
     File.write("disk", "retained")
     File.write("power", "running")
+    abort "private diagnostic" if mode == "lost_response"
   end
 end

@@ -145,20 +145,62 @@ Extended cache credit was disabled throughout this test.
    hashes matched after retirement. Removed the two retained test disks
    separately. Neither worker recorded a VM cgroup OOM kill.
 
+## Beta.1 guest matrix
+
+The published `0.1.0.beta.1` GitHub gem passed 512 checks across 16
+x86-64 cloud images on a Linux controller with Vagrant 2.4.9 and talosctl
+1.15.0. Each guest ran alone with one vCPU and a local disk. All passed
+on the first guest attempt.
+
+| Guest images | RAM per guest |
+| --- | ---: |
+| Ubuntu 22.04, 24.04, 26.04 | 768 MiB |
+| Debian 12, 13, Forky daily | 768 MiB |
+| openSUSE Leap 15.6, 16.1 | 768 MiB |
+| Rocky Linux 9, 10 | 2 GiB |
+| AlmaLinux 8, 9, 10 | 2 GiB |
+| Fedora 44, 45 | 2 GiB |
+| Amazon Linux 2023 | 2 GiB |
+
+The nft-blocklist package workflow used upload and SSH with local fixture
+feeds. Each guest passed 26 checks before reload and six after a verified
+boot ID change. The runner skipped unnecessary package index refreshes
+after the first guest when nftables was already installed. It kept the
+same assertions. Every test VM and disk was removed and the worker's
+configuration and image inventory matched their original values.
+
+- Amazon Linux needed no added swap at 2 GiB. No VM group OOM kills occurred.
+- Forky used a DHCP fallback. Fedora 44 and 45 reported cloud-init hostname
+  warnings and the runner confirmed the expected hostnames.
+- Some downloads needed retries. Leap 16.1 used the available Build4.17.
+- No guest had active firewalld for the optional coexistence check.
+  This matrix did not exercise Vagrant shell provisioning or rsync.
+
+## Interrupted creation
+
+The [recovery procedure](../README.md#recover-after-an-interrupted-create)
+covers a lost reply and a rejected request. The smoke suite simulates both
+with a local Talos client substitute. A rejected create leaves the local
+ID intact and a retry refuses to create a replacement.
+
+For the live check, a wrapper around talosctl returned failure to the
+published beta after Talos successfully applied one disposable Ubuntu
+24.04 VM definition. The plan reported `unchanged` while status was still
+pending. Once the guest was running and ready, `up --no-provision` succeeded
+with further writes blocked. The local ID, machine configuration digest
+and guest boot ID matched before and after the retry. The test VM and
+disk were removed and the host returned to baseline.
+
+This tests loss of the create acknowledgement. It does not cover losing
+the local Vagrant directory or interrupting a provisioner.
+
 ## Beta scope
 
-Recommend a GitHub beta for Linux lab users on the tested versions above.
-Use local disks, trusted cloud-init images, serial changes and one writer
-per host. Keep disk retention on destroy and the current conservative
-memory policy. Treat extended cache credit as experimental.
+The GitHub beta targets Linux lab users. Use local disks, trusted cloud-init
+images, serial changes and one writer per host. Keep disk retention on
+destroy and the conservative memory policy. Extended cache credit remains
+experimental.
 
-For the beta candidate, rerun the package checks and repeat the live
-upgrade from pre.4 before tagging. Check both a fresh install and an
-existing project against the exact candidate gem. Stop on an unexpected
-plan, changed SSH pin, lost ownership or unrequested guest restart.
-
-Before recommending wider use, exercise recovery after a lost apply
-response, sustained contention with extended cache credit, and a broader
-guest image matrix on the current code. The earlier 16-image run predates
-file provisioning and per-machine targets. Other controller operating
-systems and concurrent writers remain outside the tested scope.
+Before recommending wider use, exercise sustained contention with extended
+cache credit. Other controller operating systems and concurrent writers
+remain outside the tested scope.

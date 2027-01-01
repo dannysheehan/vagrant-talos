@@ -34,9 +34,45 @@ for mode in wrong_host failure unexpected retained running; do
 done
 if TEST_MODE=failure vagrant status >out 2>&1; then exit 1; fi
 grep -F 'Talos query failed' out
-vagrant up --provider=talos
-test -f vm.yaml
-vagrant up --provider=talos
+# Both failures look identical to Vagrant. Keep the ID until the
+# authoritative definition and runtime status can be checked.
+id=.vagrant/machines/default/talos/id
+failed_create() {
+  if TEST_MODE="$1" vagrant up --provider=talos >out 2>&1; then exit 1; fi
+  grep -F 'Talos operation failed' out
+  if grep -Eq 'private|hidden' out; then exit 1; fi
+  test -s "$id"
+  cp "$id" original-id
+  test "$(cat writes)" = patch
+}
+(
+  mkdir rejected
+  cp Vagrantfile rejected/
+  cd rejected
+  failed_create reject_create
+  vagrant status >out
+  if vagrant talos-plan >out 2>&1; then exit 1; fi
+  grep -F 'Tracked VM missing' out
+  if vagrant up --provider=talos >out 2>&1; then exit 1; fi
+  grep -F 'Ownership or definition mismatch' out
+  cmp original-id "$id"
+  test ! -e vm.yaml
+  test ! -e disk
+  test "$(cat writes)" = patch
+)
+failed_create lost_response
+cp vm.yaml original-vm
+for mode in failure missing; do
+  if TEST_MODE="$mode" vagrant up --provider=talos >out 2>&1; then exit 1; fi
+  cmp original-id "$id"
+done
+vagrant talos-plan >out
+grep -F 'unchanged: demo' out
+vagrant up --provider=talos --no-provision
+cmp original-id "$id"
+cmp original-vm vm.yaml
+test "$(cat writes)" = patch
+test "$(cat power)" = running
 vagrant talos-plan | grep -F 'unchanged: demo'
 if vagrant destroy -f >out 2>&1; then exit 1; fi
 test -f vm.yaml
