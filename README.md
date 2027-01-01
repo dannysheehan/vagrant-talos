@@ -19,7 +19,7 @@ uses only the locally built gem. No Ansible, Corral or Vagrant box is needed.
 ```zsh
 gem build vagrant-talos.gemspec
 export VAGRANT_HOME="$(mktemp -d)"
-vagrant plugin install ./vagrant-talos-0.1.0.pre.2.gem --plugin-clean-sources
+vagrant plugin install ./vagrant-talos-0.1.0.pre.3.gem --plugin-clean-sources
 export TALOS_NODE=192.0.2.10
 export TALOSCTL=/opt/talos/bin/talosctl
 export TALOSCONFIG=/secure/talosconfig
