@@ -1,7 +1,7 @@
 PATH
   remote: .
   specs:
-    vagrant-talos (0.1.0.pre.3)
+    vagrant-talos (0.1.0.pre.4)
 
 GEM
   remote: https://rubygems.org/
@@ -70,7 +70,7 @@ CHECKSUMS
   thor (1.5.0) sha256=e3a9e55fe857e44859ce104a84675ab6e8cd59c650a49106a05f55f136425e73
   unicode-display_width (3.3.0) sha256=4b7aa66a4b11db50f6f7e98411215cd0dd10eaecb665d36eec5bcacb3fa0b613
   unicode-emoji (4.3.0) sha256=11c02fa73290378c066bb0562cd4c87d8e1b706fbbe0059ca12746a4244de8ce
-  vagrant-talos (0.1.0.pre.3)
+  vagrant-talos (0.1.0.pre.4)
 
 BUNDLED WITH
    2.6.9

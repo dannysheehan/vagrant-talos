@@ -19,7 +19,7 @@ uses only the locally built gem. No Ansible, Corral or Vagrant box is needed.
 ```zsh
 gem build vagrant-talos.gemspec
 export VAGRANT_HOME="$(mktemp -d)"
-vagrant plugin install ./vagrant-talos-0.1.0.pre.3.gem --plugin-clean-sources
+vagrant plugin install ./vagrant-talos-0.1.0.pre.4.gem --plugin-clean-sources
 export TALOS_NODE=192.0.2.10
 export TALOSCTL=/opt/talos/bin/talosctl
 export TALOSCONFIG=/secure/talosconfig
@@ -31,7 +31,7 @@ The [inventory command](examples/README.md) needs VM status read access.
 
 ## Select a Talos node per machine
 
-This feature requires a development build. The published pre.3 gem
+Per-machine node selection starts in pre.4. The pre.3 gem
 uses one `TALOS_NODE` for the whole command.
 
 Keep the shared settings from [the example](examples/Vagrantfile).
@@ -83,11 +83,11 @@ Keep the original `VAGRANT_HOME`, project directory, `.vagrant` state,
 guest SSH key and `TALOS_NODE`. Download the new gem and its matching
 `SHA256SUMS` into an empty directory. Check the release notes for
 provisioners or folders that can start running after the upgrade.
-For the tested pre.2 to pre.3 upgrade, run the following there.
+Run these commands there to install pre.4.
 
 ```zsh
 sha256sum --check SHA256SUMS &&
-  vagrant plugin install ./vagrant-talos-0.1.0.pre.3.gem --plugin-clean-sources
+  vagrant plugin install ./vagrant-talos-0.1.0.pre.4.gem --plugin-clean-sources
 vagrant plugin list
 ```
 
@@ -140,7 +140,7 @@ The example uses UEFI, one root disk, macvtap and public-key login as the image 
 
 ### Optional extra credit for inactive file cache
 
-The development build supports `t.allow_extended_cache_credit = true`
+Starting with pre.4, set `t.allow_extended_cache_credit = true`
 inside a machine's Talos provider block. Leave this unset for the usual
 preflight. Consider it for a quiet lab worker whose VM group is near
 its limit because of inactive disk cache. Preview one machine at a time.
