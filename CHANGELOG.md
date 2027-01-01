@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 0.1.0.beta.1
+
+- Promote the pre.4 provider to a Linux lab beta with the same runtime behavior.
+- Document the two-worker upgrade procedure and the exact local gem installation required by the prerelease version ordering.
+- Keep extended cache credit opt-in. Destroy still retains guest disks.
+
 ## 0.1.0.pre.4
 
 - Add opt-in extended cache credit for quiet VM groups, with pressure checks and an additional reserve.
