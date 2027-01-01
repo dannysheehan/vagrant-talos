@@ -4,7 +4,9 @@
 Create and manage native Talos Hypervisor VMs from a Vagrantfile.
 This community project is independent of HashiCorp and Sidero Labs.
 
-**Experimental.** The provider supports one VM per action, cloud-init,
+**Beta for Linux lab use.** Tested with Vagrant 2.4.9, talosctl 1.15.0 and
+Ubuntu 24.04 cloud guests. Extended cache credit remains experimental.
+The provider supports one VM per action, cloud-init,
 SSH, file and shell provisioning, one-way rsync folders, graceful stop, reload and
 removal of stopped VM definitions.
 No RubyGems release has been published. Test on a disposable host first.
@@ -19,7 +21,7 @@ uses only the locally built gem. No Ansible, Corral or Vagrant box is needed.
 ```zsh
 gem build vagrant-talos.gemspec
 export VAGRANT_HOME="$(mktemp -d)"
-vagrant plugin install ./vagrant-talos-0.1.0.pre.4.gem --plugin-clean-sources
+vagrant plugin install ./vagrant-talos-0.1.0.beta.1.gem --plugin-clean-sources
 export TALOS_NODE=192.0.2.10
 export TALOSCTL=/opt/talos/bin/talosctl
 export TALOSCONFIG=/secure/talosconfig
@@ -83,11 +85,14 @@ Keep the original `VAGRANT_HOME`, project directory, `.vagrant` state,
 guest SSH key and `TALOS_NODE`. Download the new gem and its matching
 `SHA256SUMS` into an empty directory. Check the release notes for
 provisioners or folders that can start running after the upgrade.
-Run these commands there to install pre.4.
+RubyGems sorts `0.1.0.beta.1` below `0.1.0.pre.4`. Install the downloaded
+gem by its exact path and confirm that `vagrant plugin list` shows
+`0.1.0.beta.1` before running any machine actions. Automatic version
+selection can prefer pre.4.
 
 ```zsh
 sha256sum --check SHA256SUMS &&
-  vagrant plugin install ./vagrant-talos-0.1.0.pre.4.gem --plugin-clean-sources
+  vagrant plugin install ./vagrant-talos-0.1.0.beta.1.gem --plugin-clean-sources
 vagrant plugin list
 ```
 
