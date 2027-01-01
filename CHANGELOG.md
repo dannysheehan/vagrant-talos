@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.1.0.pre.4
+
 - Add opt-in extended cache credit for quiet VM groups, with pressure checks and an additional reserve.
 
 - Select a Talos host per machine with `node`. Existing projects can keep using `TALOS_NODE`.
