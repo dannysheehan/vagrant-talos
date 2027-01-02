@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Document beta coverage across 16 Linux images, recovery after an interrupted
+  create and the limits of extended cache credit under sustained reads.
+- Exercise rejected creates and lost replies in the smoke suite. Provider
+  runtime behavior is unchanged.
+
 ## 0.1.0.beta.1
 
 - Promote the pre.4 provider to a Linux lab beta with the same runtime behavior.

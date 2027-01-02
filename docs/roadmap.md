@@ -194,6 +194,39 @@ disk were removed and the host returned to baseline.
 This tests loss of the create acknowledgement. It does not cover losing
 the local Vagrant directory or interrupting a provisioner.
 
+## Sustained read load with extended cache credit
+
+On 2 January 2027, the published `0.1.0.beta.1` gem ran on Linux with
+Vagrant 2.4.9 and talosctl 1.15.0. An idle worker kept its 5 GiB VM group
+limit and a 4 GiB configured RAM budget. Each Ubuntu 24.04 guest used
+one vCPU and an 8 GiB local disk.
+
+For six minutes, a 2 GiB guest held a 1 GiB buffer and repeatedly verified
+a 2,944 MiB file in 1 MiB blocks with a 24 ms pause between blocks. It
+checked 13,335 MiB in total. Monitoring began a few seconds into the run,
+before the second guest started. No limits changed or caches were flushed.
+
+| VM group at preview | Guest RAM | Default policy | Extended credit |
+| --- | ---: | --- | --- |
+| 29 MiB free, stable counters | 768 MiB | Refused | Allowed and started |
+| Same workload | 1,536 MiB | Untested | Refused |
+| Two guests, quiet sampling window | 704 MiB | Untested | Allowed |
+| Two guests, counters changing during reclaim | 704 MiB | Untested | Refused four times |
+| Workload finished, less than 1 MiB free | 704 MiB | Untested | Allowed |
+
+Only the 768 MiB guest was started alongside the workload. The 704 MiB
+previews show why a successful plan cannot establish that a worker is
+idle. A busy workload can have a quiet interval during the one-second
+check. Keep extended credit opt-in and use the default for unattended starts.
+
+Across 113 samples, inactive file cache fell from 3,008 MiB to a minimum
+of 2,326 MiB. The VM group's `memory.events` counter for `max` increased
+by 13,498 as allocations reached the limit. Full memory stalls totaled
+157 ms. Host available memory stayed above 10 GiB. The group recorded
+no OOM events, and both guests retained their boot IDs and reported zero
+OOM kills. After both guests and their disks were removed, the worker's
+configuration digest and image inventory matched the baseline.
+
 ## Beta scope
 
 The GitHub beta targets Linux lab users. Use local disks, trusted cloud-init
@@ -201,6 +234,7 @@ images, serial changes and one writer per host. Keep disk retention on
 destroy and the conservative memory policy. Extended cache credit remains
 experimental.
 
-Before recommending wider use, exercise sustained contention with extended
-cache credit. Other controller operating systems and concurrent writers
-remain outside the tested scope.
+Before widening the recommendation, test sustained writes and workloads
+with little reclaimable cache. Check admission, guest responsiveness and
+recovery under each workload. Other controller operating systems and
+concurrent writers remain outside the tested scope.

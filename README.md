@@ -164,6 +164,9 @@ no recorded VM cgroup OOM events, zero reported memory pressure averages
 and unchanged pressure totals and high/max event counts. Missing readings
 block the fallback. Inspect the worker before retrying. A successful
 preview cannot guarantee reclaim or reserve capacity against other writers.
+A busy guest can have a quiet sampling window, as the
+[live read workload](docs/roadmap.md#sustained-read-load-with-extended-cache-credit)
+demonstrated. Keep the default policy for unattended starts.
 The plugin never drops caches or changes memory limits. Check
 [Linux cgroup memory controls](https://docs.kernel.org/admin-guide/cgroup-v2.html#memory)
 and monitor existing guests during startup.
